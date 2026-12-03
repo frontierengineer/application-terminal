@@ -1,0 +1,28 @@
+import type { PanelContext } from '../../../application';
+import { registration } from '../../surface.ts';
+import { FakeInstallation } from '../fake.ts';
+
+// The Terminals list drawn in a browser on a fake installation: a connected worker with a running and an exited
+// terminal, a connected worker with none, and one offline; or an installation with no worker at all.
+const mounted = (installation: FakeInstallation): void => {
+  const context = {
+    ...installation.context(),
+    lifecycle: { onFocus: () => ({ unsubscribe() {} }), onBlur: () => ({ unsubscribe() {} }), isFocused: () => false, onUnmount: () => ({ unsubscribe() {} }) },
+    modals: { confirm: async () => ({ ok: true, value: false }) },
+  } as unknown as PanelContext;
+  registration.panels.terminals.mount(context);
+};
+
+Object.assign(window, {
+  mountView: () => {
+    const installation = new FakeInstallation();
+    installation.worker('w1', 'Laptop').terminals.push(
+      { id: 't1', command: '/bin/zsh', cwd: '/home/me', openedAt: '2026-01-01T00:00:01.000Z', exited: false, exitCode: null },
+      { id: 't2', command: '/usr/bin/htop', cwd: '/home/me', openedAt: '2026-01-01T00:00:02.000Z', exited: true, exitCode: 0 },
+    );
+    installation.worker('w2', 'Studio');
+    installation.worker('w3', 'Server', false);
+    mounted(installation);
+  },
+  mountEmpty: () => mounted(new FakeInstallation()),
+});

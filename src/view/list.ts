@@ -42,12 +42,12 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
   const rowOf = (group: Group, row: Row): HTMLElement => {
     const meta = row.exited ? (row.exitCode === null ? t('list.exited') : t('list.exited_code', { code: row.exitCode })) : '';
     return h('li', { class: 'entry-row', 'data-exited': String(row.exited), 'data-terminal': row.id },
-      h('button', { type: 'button', class: 'entry', title: row.cwd === '' ? undefined : row.cwd, onclick: () => void act(() => showTerminal(context, group.workerId, row)) },
+      h('button', { type: 'button', class: 'entry', 'data-info-title': row.title, 'data-info': row.cwd === '' ? t('info.entry') : t('info.entry_in', { cwd: row.cwd }), onclick: () => void act(() => showTerminal(context, group.workerId, row)) },
         icon('terminal'),
         h('span', { class: 'entry-title' }, row.title),
         meta !== '' && h('span', { class: 'entry-meta' }, meta),
       ),
-      h('button', { type: 'button', class: 'end', 'data-variant': 'ghost', 'data-size': 'small', title: t('list.end', { title: row.title }), 'aria-label': t('list.end', { title: row.title }), onclick: () => void end(group, row) }, icon('close')),
+      h('button', { type: 'button', class: 'end', 'data-variant': 'ghost', 'data-size': 'small', title: t('list.end', { title: row.title }), 'aria-label': t('list.end', { title: row.title }), 'data-info-title': t('list.end', { title: row.title }), 'data-info': t(row.exited ? 'info.end_exited' : 'info.end'), onclick: () => void end(group, row) }, icon('close')),
     );
   };
 
@@ -61,7 +61,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
       h('div', { class: 'worker-head' },
         h('span', { class: 'dot', 'data-connected': String(group.connected), role: 'img', 'aria-label': t(group.connected ? 'list.connected' : 'list.offline'), title: t(group.connected ? 'list.connected' : 'list.offline') }),
         h('h2', { title: group.title }, group.title),
-        h('button', { type: 'button', class: 'new', 'data-variant': 'ghost', 'data-size': 'small', disabled: !group.connected, title: t('list.new', { worker: group.title }), 'aria-label': t('list.new', { worker: group.title }), onclick: () => void act(start) }, icon('plus')),
+        h('button', { type: 'button', class: 'new', 'data-variant': 'ghost', 'data-size': 'small', disabled: !group.connected, title: t('list.new', { worker: group.title }), 'aria-label': t('list.new', { worker: group.title }), 'data-info-title': t('list.new', { worker: group.title }), 'data-info': t(group.connected ? 'info.new' : 'info.new_offline', { worker: group.title }), onclick: () => void act(start) }, icon('plus')),
       ),
       group.problem !== '' && h('p', { class: 'none', role: 'status' }, t('list.unreachable', { reason: group.problem })),
       group.rows.length > 0 && h('ul', { 'aria-label': group.title }, group.rows.map((row) => rowOf(group, row))),

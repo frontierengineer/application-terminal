@@ -35,7 +35,7 @@ test('the deck preset places the list beside a multi target named Terminals, whi
 
 test('every word the code asks for is translated, and every translation is asked for', () => {
   const source = ['surface.ts', 'src/actions.ts', 'src/terminals.ts', 'src/view/list.ts'].map((file) => readFileSync(join(root, file), 'utf8')).join('\n');
-  const asked = new Set([...source.matchAll(/'((?:action|end|list|terminal|worker)\.[a-z_]+)'/g)].map((match) => match[1]!));
+  const asked = new Set([...source.matchAll(/'((?:action|end|info|list|terminal|worker)\.[a-z_]+)'/g)].map((match) => match[1]!));
   const known = Object.keys(translations.en ?? {});
   assert.deepEqual([...asked].filter((token) => !known.includes(token)), [], 'asked for and not translated');
   assert.deepEqual(known.filter((token) => !asked.has(token)), [], 'translated and never asked for');
