@@ -1,0 +1,23 @@
+{
+  "en": {
+    "action.no_worker": "No worker is connected, so there is nowhere to start a terminal.",
+    "action.worker_gone": "That worker is no longer part of this installation.",
+    "end.confirm": "End terminal",
+    "end.message": "The shell of {title} ends, and whatever runs in it is stopped. This cannot be undone.",
+    "end.title": "End {title}?",
+    "list.connected": "Connected",
+    "list.empty": "Add a worker to start a terminal on it.",
+    "list.empty_heading": "No workers",
+    "list.end": "End {title}",
+    "list.exited": "Exited",
+    "list.exited_code": "Exited with code {code}",
+    "list.heading": "Terminals",
+    "list.label": "Workers and their terminals",
+    "list.new": "New terminal on {worker}",
+    "list.none": "No terminals",
+    "list.offline": "Offline",
+    "list.unreachable": "Its terminals could not be listed: {reason}",
+    "terminal.shell": "Shell",
+    "terminal.title": "{worker}: {number}"
+  }
+}
