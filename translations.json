@@ -39,7 +39,6 @@
     "slot.place": "{workspace} {slot}",
     "terminal.shell": "Shell",
     "terminal.title": "{place}: {number}",
-    "workspace.none": "No slots yet",
-    "workspace.none_unlimited": "No slots: each session in it has its own, made as it starts"
+    "workspace.none": "No slots yet"
   }
 }

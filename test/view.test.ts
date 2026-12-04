@@ -88,7 +88,7 @@ test('under a worker its workspaces list their slots: a free one, one held by a 
   assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-1')), { text: 'wt-1Free', disabled: false, label: 'Open a terminal in wt-1 of frontier', info: 'Opens a terminal in /src/frontier/.worktrees/wt-1, as a tab beside this list. The slot is not held: a session can still take it.' });
   assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-2')), { text: 'wt-2Held by session session-7fix-login \u00b7 1a2b3c4', disabled: false, label: 'Open a terminal in wt-2 of frontier', info: 'Opens a terminal in /src/frontier/.worktrees/wt-2, as a tab beside this list. The slot is not held: a session can still take it. Branch: fix-login, Commit: 1a2b3c4.' });
   assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-3')), { text: 'wt-3Unavailable: Its directory is gone from the worker.', disabled: true, label: 'Open a terminal in wt-3 of frontier', info: 'Opens nothing while no session can work in it: Its directory is gone from the worker.' });
-  assert.equal(await page.evaluate(`document.querySelector('[data-workspace="ws-2"]').textContent`), 'notesNo slots: each session in it has its own, made as it starts');
+  assert.deepEqual(await page.evaluate(slotSeen('ws-2-slot-1')), { text: 'notesFree', disabled: false, label: 'Open a terminal in notes of notes', info: 'Opens a terminal in /home/me/notes, as a tab beside this list. The slot is not held: a session can still take it.' }, 'a shared directory lists its free slot before any session');
   assert.equal((await page.evaluate<{ disabled: boolean }>(slotSeen('ws-3-slot-1'))).disabled, true, 'a slot of an offline worker opens nothing');
 });
 

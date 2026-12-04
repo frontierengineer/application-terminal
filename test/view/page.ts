@@ -25,7 +25,7 @@ Object.assign(window, {
     const frontier = installation.workspace('w1', 'ws-1', 'frontier', ['/src/frontier/.worktrees/wt-1', '/src/frontier/.worktrees/wt-2', '/src/frontier/.worktrees/wt-3']);
     frontier.slots[1] = { ...frontier.slots[1]!, sessionId: 'session-7', display: [{ label: 'Branch', value: 'fix-login' }, { label: 'Commit', value: '1a2b3c4' }] };
     frontier.slots[2] = { ...frontier.slots[2]!, goneReason: 'Its directory is gone from the worker.' };
-    installation.workspace('w1', 'ws-2', 'notes', [], null);
+    installation.workspace('w1', 'ws-2', 'notes', ['/home/me/notes'], null);
     installation.worker('w2', 'Studio');
     installation.worker('w3', 'Server', false);
     installation.workspace('w3', 'ws-3', 'api', ['/srv/api']);

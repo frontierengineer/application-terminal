@@ -79,7 +79,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
       h('h3', { title: workspace.name }, workspace.name),
       workspace.problem !== '' && h('p', { class: 'none', role: 'status' }, workspace.problem),
       workspace.slots.length > 0 && h('ul', { 'aria-label': t('list.slots', { workspace: workspace.name }) }, workspace.slots.map((slot) => slotOf(group, workspace, slot))),
-      workspace.slots.length === 0 && workspace.problem === '' && h('p', { class: 'none' }, t(workspace.unlimited ? 'workspace.none_unlimited' : 'workspace.none')),
+      workspace.slots.length === 0 && workspace.problem === '' && h('p', { class: 'none' }, t('workspace.none')),
     );
 
   const workspacesOf = (group: Group): HTMLElement | false =>
