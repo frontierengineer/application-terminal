@@ -11,6 +11,10 @@
     "info.entry_in": "Brings its tab forward, or opens one on it again where its tab was closed; it started in {cwd}.",
     "info.new": "Starts a shell on {worker} and opens it as a tab beside this list.",
     "info.new_offline": "Starts a shell on {worker} while it is connected; it is offline now.",
+    "info.slot": "Opens a terminal in {directory}, as a tab beside this list. The slot is not held: a session can still take it.",
+    "info.slot_gone": "Opens nothing while no session can work in it: {reason}",
+    "info.slot_no_directory": "Opens nothing: its workspace keeps no directory to start a terminal in.",
+    "info.slot_offline": "Opens a terminal in {directory} while {worker} is connected; it is offline now.",
     "list.connected": "Connected",
     "list.empty": "Add a worker to start a terminal on it.",
     "list.empty_heading": "No workers",
@@ -22,8 +26,20 @@
     "list.new": "New terminal on {worker}",
     "list.none": "No terminals",
     "list.offline": "Offline",
+    "list.slots": "Slots of {workspace}",
     "list.unreachable": "Its terminals could not be listed: {reason}",
+    "list.workspaces": "Workspaces on {worker}",
+    "list.workspaces_unreachable": "The workspaces could not be listed: {reason}",
+    "slot.free": "Free",
+    "slot.gone": "Unavailable: {reason}",
+    "slot.held": "Held by session {session}",
+    "slot.no_directory": "That slot has no directory to start a terminal in.",
+    "slot.numbered": "Slot {number}",
+    "slot.open": "Open a terminal in {slot} of {workspace}",
+    "slot.place": "{workspace} {slot}",
     "terminal.shell": "Shell",
-    "terminal.title": "{worker}: {number}"
+    "terminal.title": "{place}: {number}",
+    "workspace.none": "No slots yet",
+    "workspace.none_unlimited": "No slots: each session in it has its own, made as it starts"
   }
 }

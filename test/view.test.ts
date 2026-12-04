@@ -12,13 +12,15 @@ const esbuildEntry = join(frontier, 'node_modules', 'esbuild', 'lib', 'main.js')
 const undescribedEntry = join(frontier, 'scripts', 'tools', 'ui', 'undescribed.ts');
 const available = existsSync(playwrightEntry) && existsSync(esbuildEntry);
 
-type Locator = { waitFor(): Promise<void> };
+type Locator = { waitFor(options?: Record<string, unknown>): Promise<void>; focus(): Promise<void> };
 type Page = {
   setContent(html: string): Promise<void>;
   addScriptTag(options: { content: string }): Promise<unknown>;
   evaluate<T>(code: string): Promise<T>;
   locator(selector: string, options?: Record<string, unknown>): Locator;
   screenshot(options: { path: string }): Promise<unknown>;
+  keyboard: { press(key: string): Promise<void> };
+  waitForFunction(code: string): Promise<unknown>;
 };
 
 let browser: { newPage(options?: Record<string, unknown>): Promise<Page>; close(): Promise<void> } | null = null;
@@ -56,10 +58,12 @@ async function open(mode: 'dark' | 'light', mount: string): Promise<Page> {
 const skip = available ? false : 'Playwright or esbuild is not in the Frontier checkout';
 
 for (const mode of ['dark', 'light'] as const) {
-  test(`every control of the list says what it does in data-info: each terminal, its end, and each worker's new terminal (${mode})`, { skip }, async () => {
+  test(`every control of the list says what it does in data-info: each terminal, its end, each worker's new terminal and each slot (${mode})`, { skip }, async () => {
     const page = await open(mode, 'window.mountView()');
     await page.locator('[data-terminal="t2"]').waitFor();
     await page.locator('[data-worker="w3"]').waitFor();
+    await page.locator('[data-slot="ws-1-slot-3"]').waitFor();
+    await page.locator('[data-slot="ws-3-slot-1"]').waitFor();
     if (shots) await page.screenshot({ path: join(shots, `terminals-${mode}.png`) });
     assert.deepEqual(await page.evaluate<string[]>(undescribed), []);
   });
@@ -70,3 +74,37 @@ for (const mode of ['dark', 'light'] as const) {
     assert.deepEqual(await page.evaluate<string[]>(undescribed), []);
   });
 }
+
+const slotSeen = (slotId: string): string => `(() => {
+  const row = document.querySelector('[data-slot="${slotId}"]');
+  const button = row?.querySelector('button');
+  return row ? { text: row.textContent, disabled: button.disabled, label: button.getAttribute('aria-label'), info: button.getAttribute('data-info') } : null;
+})()`;
+
+test('under a worker its workspaces list their slots: a free one, one held by a session with what its provisioner shows, and one whose directory is gone as unavailable, which opens nothing', { skip }, async () => {
+  const page = await open('dark', 'window.mountView()');
+  await page.locator('[data-slot="ws-1-slot-3"]').waitFor();
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[data-worker="w1"] [data-workspace]')].map((each) => each.querySelector('h3').textContent)`), ['frontier', 'notes']);
+  assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-1')), { text: 'wt-1Free', disabled: false, label: 'Open a terminal in wt-1 of frontier', info: 'Opens a terminal in /src/frontier/.worktrees/wt-1, as a tab beside this list. The slot is not held: a session can still take it.' });
+  assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-2')), { text: 'wt-2Held by session session-7fix-login \u00b7 1a2b3c4', disabled: false, label: 'Open a terminal in wt-2 of frontier', info: 'Opens a terminal in /src/frontier/.worktrees/wt-2, as a tab beside this list. The slot is not held: a session can still take it. Branch: fix-login, Commit: 1a2b3c4.' });
+  assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-3')), { text: 'wt-3Unavailable: Its directory is gone from the worker.', disabled: true, label: 'Open a terminal in wt-3 of frontier', info: 'Opens nothing while no session can work in it: Its directory is gone from the worker.' });
+  assert.equal(await page.evaluate(`document.querySelector('[data-workspace="ws-2"]').textContent`), 'notesNo slots: each session in it has its own, made as it starts');
+  assert.equal((await page.evaluate<{ disabled: boolean }>(slotSeen('ws-3-slot-1'))).disabled, true, 'a slot of an offline worker opens nothing');
+});
+
+test('a slot pressed by keyboard opens a terminal in its directory, and the list follows a workspace as it changes', { skip }, async () => {
+  const page = await open('light', 'window.mountView()');
+  await page.locator('[data-slot="ws-1-slot-1"] button').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(`window.installation.opened.length === 1`);
+  assert.deepEqual(await page.evaluate(`window.installation.opened`), [{ workerId: 'w1', title: 'frontier wt-1: 1', cwd: '/src/frontier/.worktrees/wt-1' }]);
+  await page.waitForFunction(`document.querySelector('[data-worker="w1"] [data-terminal="term-1"]')?.textContent === 'frontier wt-1: 1'`);
+  await page.evaluate(`(() => {
+    const installation = window.installation;
+    installation.workspaces[0].slots[0].sessionId = 'session-9';
+    installation.workspaces[0].slots.pop();
+    installation.workspaceChanged('ws-1');
+  })()`);
+  await page.waitForFunction(`document.querySelector('[data-slot="ws-1-slot-1"]')?.dataset.held === 'true' && document.querySelector('[data-slot="ws-1-slot-3"]') === null`);
+  assert.equal(await page.evaluate(`document.querySelector('[data-slot="ws-1-slot-1"]').textContent`), 'wt-1Held by session session-9');
+});

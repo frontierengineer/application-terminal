@@ -8,7 +8,7 @@
       {
         "id": "terminals",
         "title": "Terminals",
-        "description": "Every worker with every terminal open on it, whoever opened it: start one, bring its tab forward, open it again after its tab was closed, or end it.",
+        "description": "Every worker with every terminal open on it, whoever opened it, and its workspaces with their slots: start one in the worker's home or in a slot's directory, bring its tab forward, open it again after its tab was closed, or end it.",
         "icon": [
           { "d": "M3 5h18v14H3z", "kind": "outline" },
           { "d": "M7 10l2.5 2L7 14", "kind": "outline" },

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newTerminal } from '../src/actions.ts';
-import { endTerminal, type Group, namesKey, nextNumber, showTerminal, startTerminal, watchTerminals } from '../src/terminals.ts';
+import { endTerminal, type Group, namesKey, nextNumber, showTerminal, type SlotView, startInSlot, startTerminal, watchTerminals } from '../src/terminals.ts';
 import { FakeInstallation } from './fake.ts';
 
 async function settled(): Promise<void> {
@@ -34,8 +34,8 @@ test('every worker is listed by name with whether it is connected, with no termi
   installation.worker('w1', 'Laptop');
   installation.worker('w2', 'Build server', false);
   assert.deepEqual(await groups(installation), [
-    { workerId: 'w1', title: 'Laptop', connected: true, rows: [], problem: '' },
-    { workerId: 'w2', title: 'Build server', connected: false, rows: [], problem: '' },
+    { workerId: 'w1', title: 'Laptop', connected: true, rows: [], problem: '', workspaces: [], workspacesProblem: '' },
+    { workerId: 'w2', title: 'Build server', connected: false, rows: [], problem: '', workspaces: [], workspacesProblem: '' },
   ]);
 });
 
@@ -140,7 +140,7 @@ test('the list follows the terminals as each worker sends them: one opened elsew
   assert.equal(installation.watches.get('w1'), 1, 'every change came by the one watch');
   installation.drop('w1');
   await settled();
-  assert.deepEqual(watching.latest()[0], { workerId: 'w1', title: 'Laptop', connected: false, rows: [], problem: '' });
+  assert.deepEqual(watching.latest()[0], { workerId: 'w1', title: 'Laptop', connected: false, rows: [], problem: '', workspaces: [], workspacesProblem: '' });
   installation.reconnect('w1');
   await settled();
   assert.equal(installation.watches.get('w1'), 2, 'watched again once it is back');
@@ -173,9 +173,122 @@ test('the New terminal action starts one on the worker chosen, or on the first c
   assert.deepEqual(await newTerminal(installation.context(), { worker: 'gone' }), { ok: false, retriable: false, field: 'worker', message: 'That worker is no longer part of this installation.' });
 });
 
-test('the lowest free number is taken', () => {
+test('the lowest free number is taken, among the terminals started for the same place', () => {
   assert.equal(nextNumber({}), 1);
   assert.equal(nextNumber({ a: { title: 'x', number: 1 }, b: { title: 'y', number: 3 } }), 2);
+  assert.equal(nextNumber({ a: { title: 'x', number: 1 }, b: { title: 'y: 1', number: 1, place: 'y' } }, 'y'), 2);
+  assert.equal(nextNumber({ a: { title: 'y: 1', number: 1, place: 'y' } }), 1, 'a slot\'s terminal takes no number of the home\'s');
+});
+
+function slotOf(group: Group | undefined, workspaceName: string, slotLabel: string): SlotView {
+  const slot = group?.workspaces.find((workspace) => workspace.name === workspaceName)?.slots.find((each) => each.label === slotLabel);
+  assert.ok(slot, `no slot ${slotLabel} of ${workspaceName}`);
+  return slot;
+}
+
+test('under each worker its workspaces are listed by name with their slots in order: each called by its directory, with the session holding it and what its provisioner shows of it', async () => {
+  const installation = new FakeInstallation();
+  installation.worker('w1', 'Laptop');
+  installation.worker('w2', 'Tower', false);
+  const frontier = installation.workspace('w1', 'ws-1', 'frontier', ['/src/frontier/.worktrees/wt-1', '/src/frontier/.worktrees/wt-2/']);
+  frontier.slots[1] = { ...frontier.slots[1]!, sessionId: 'session-7', display: [{ label: 'Branch', value: 'fix-login' }, { label: 'Commit', value: '1a2b3c4' }] };
+  installation.workspace('w1', 'ws-2', 'notes', [], null);
+  installation.workspace('w1', 'ws-3', 'archive', ['']);
+  const api = installation.workspace('w2', 'ws-4', 'api', []);
+  api.problem = 'Its slots are being made.';
+  const [laptop, tower] = await groups(installation);
+  assert.deepEqual(laptop!.workspaces, [
+    { id: 'ws-3', name: 'archive', unlimited: false, problem: '', slots: [{ id: 'ws-3-slot-1', label: 'Slot 1', directory: '', display: [], sessionId: null, gone: '', place: 'archive' }] },
+    { id: 'ws-1', name: 'frontier', unlimited: false, problem: '', slots: [
+      { id: 'ws-1-slot-1', label: 'wt-1', directory: '/src/frontier/.worktrees/wt-1', display: [], sessionId: null, gone: '', place: 'frontier wt-1' },
+      { id: 'ws-1-slot-2', label: 'wt-2', directory: '/src/frontier/.worktrees/wt-2/', display: [{ label: 'Branch', value: 'fix-login' }, { label: 'Commit', value: '1a2b3c4' }], sessionId: 'session-7', gone: '', place: 'frontier wt-2' },
+    ] },
+    { id: 'ws-2', name: 'notes', unlimited: true, problem: '', slots: [] },
+  ]);
+  assert.deepEqual(tower!.workspaces, [{ id: 'ws-4', name: 'api', unlimited: false, problem: 'Its slots are being made.', slots: [] }], 'a worker offline still lists its workspaces, each only under its own worker');
+});
+
+test('a slot pressed opens a terminal in its directory as a tab, named by its workspace and slot and the lowest number free for it, listed under its worker, and holds no slot', async () => {
+  const installation = new FakeInstallation();
+  installation.worker('w1', 'Laptop');
+  installation.workspace('w1', 'ws-1', 'frontier', ['/src/frontier/.worktrees/wt-1', '/src/frontier/.worktrees/wt-2']);
+  const notes = installation.workspace('w1', 'ws-2', 'notes', [], null);
+  notes.slots.push({ id: 'n-1', directory: '/home/me/notes', display: [], sessionId: 'session-1', goneReason: null }, { id: 'n-2', directory: '/home/me/notes', display: [], sessionId: 'session-2', goneReason: null });
+  const [before] = await groups(installation);
+  const context = installation.context();
+  assert.ok((await startInSlot(context, 'w1', slotOf(before, 'frontier', 'wt-1'))).ok);
+  assert.ok((await startInSlot(context, 'w1', slotOf(before, 'frontier', 'wt-1'))).ok);
+  assert.ok((await startInSlot(context, 'w1', slotOf(before, 'frontier', 'wt-2'))).ok);
+  assert.ok((await start(installation, 'w1')).ok);
+  assert.ok((await startInSlot(context, 'w1', before!.workspaces[1]!.slots[1]!)).ok, 'a slot a session holds opens a terminal all the same');
+  assert.deepEqual(installation.opened, [
+    { workerId: 'w1', title: 'frontier wt-1: 1', cwd: '/src/frontier/.worktrees/wt-1' },
+    { workerId: 'w1', title: 'frontier wt-1: 2', cwd: '/src/frontier/.worktrees/wt-1' },
+    { workerId: 'w1', title: 'frontier wt-2: 1', cwd: '/src/frontier/.worktrees/wt-2' },
+    { workerId: 'w1', title: 'Laptop: 1' },
+    { workerId: 'w1', title: 'notes: 1', cwd: '/home/me/notes' },
+  ], 'a workspace whose slots share one directory names its terminals by the workspace alone');
+  const [after] = await groups(installation);
+  assert.deepEqual(after!.rows.map((row) => [row.title, row.cwd]), [
+    ['frontier wt-1: 1', '/src/frontier/.worktrees/wt-1'],
+    ['frontier wt-1: 2', '/src/frontier/.worktrees/wt-1'],
+    ['frontier wt-2: 1', '/src/frontier/.worktrees/wt-2'],
+    ['Laptop: 1', '/home/me'],
+    ['notes: 1', '/home/me/notes'],
+  ]);
+  assert.deepEqual(after!.workspaces, before!.workspaces, 'no slot was taken or freed by a terminal');
+  await endTerminal(context, 'w1', 'term-1');
+  assert.ok((await startInSlot(context, 'w1', slotOf(before, 'frontier', 'wt-1'))).ok);
+  assert.deepEqual(installation.opened.at(-1), { workerId: 'w1', title: 'frontier wt-1: 1', cwd: '/src/frontier/.worktrees/wt-1' }, 'an ended terminal frees its number for its slot');
+});
+
+test('a slot whose directory is gone is listed as unavailable with why, and like a slot with no directory opens nothing and remembers nothing', async () => {
+  const installation = new FakeInstallation();
+  installation.worker('w1', 'Laptop');
+  const frontier = installation.workspace('w1', 'ws-1', 'frontier', ['/src/frontier/.worktrees/wt-1']);
+  frontier.slots[0] = { ...frontier.slots[0]!, goneReason: 'Its directory is gone from the worker.' };
+  installation.workspace('w1', 'ws-2', 'remote', ['']);
+  const [laptop] = await groups(installation);
+  const gone = slotOf(laptop, 'frontier', 'wt-1');
+  assert.equal(gone.gone, 'Its directory is gone from the worker.');
+  assert.deepEqual(await startInSlot(installation.context(), 'w1', gone), { ok: false, retriable: false, message: 'Unavailable: Its directory is gone from the worker.' });
+  assert.deepEqual(await startInSlot(installation.context(), 'w1', slotOf(laptop, 'remote', 'Slot 1')), { ok: false, retriable: false, message: 'That slot has no directory to start a terminal in.' });
+  assert.deepEqual([installation.opened, installation.store.size], [[], 0]);
+});
+
+test('the workspaces are followed as they change: one set up, a slot taken by a session, freed and gone, and one removed show without asking again; a listing that fails is said, and stopping leaves no follower', async () => {
+  const installation = new FakeInstallation();
+  installation.worker('w1', 'Laptop');
+  const watching = watched(installation);
+  await settled();
+  assert.deepEqual(watching.latest()[0]!.workspaces, []);
+  const frontier = installation.workspace('w1', 'ws-1', 'frontier', ['/src/frontier/.worktrees/wt-1']);
+  installation.workspaceChanged('ws-1', 'added');
+  await settled();
+  const slots = () => watching.latest()[0]!.workspaces.flatMap((workspace) => workspace.slots.map((slot) => [workspace.name, slot.label, slot.sessionId, slot.gone]));
+  assert.deepEqual(slots(), [['frontier', 'wt-1', null, '']]);
+  frontier.slots[0]!.sessionId = 'session-3';
+  installation.workspaceChanged('ws-1');
+  await settled();
+  assert.deepEqual(slots(), [['frontier', 'wt-1', 'session-3', '']]);
+  frontier.slots[0]!.sessionId = null;
+  frontier.slots[0]!.goneReason = 'Its directory is gone from the worker.';
+  installation.workspaceChanged('ws-1');
+  await settled();
+  assert.deepEqual(slots(), [['frontier', 'wt-1', null, 'Its directory is gone from the worker.']]);
+  installation.workspacesListing = { ok: false, retriable: true, message: 'The installation could not be read.' };
+  installation.workspaceChanged('ws-1');
+  await settled();
+  assert.equal(watching.latest()[0]!.workspacesProblem, 'The installation could not be read.');
+  assert.deepEqual(slots(), [['frontier', 'wt-1', null, 'Its directory is gone from the worker.']], 'the workspaces last listed stay listed');
+  installation.workspacesListing = null;
+  installation.workspaces = [];
+  installation.workspaceChanged('ws-1', 'removed');
+  await settled();
+  assert.deepEqual([watching.latest()[0]!.workspaces, watching.latest()[0]!.workspacesProblem], [[], '']);
+  assert.equal(installation.workspaceFollowers(), 1);
+  watching.stop();
+  assert.equal(installation.workspaceFollowers(), 0);
 });
 
 test('ending a terminal closes its tab once its shell has ended, also for one its worker no longer has; a deck that could not be kept is said, and with no deck showing there is no tab to close', async () => {

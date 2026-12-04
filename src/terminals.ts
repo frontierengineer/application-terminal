@@ -1,23 +1,35 @@
-import type { Failure, ListedTerminal, OpenedTerminal, Result, Subscription, SurfaceContext, Unavailable, Worker } from '../../application';
-import { text } from './text.ts';
+import type { Failure, ListedTerminal, OpenedTerminal, Result, Subscription, SurfaceContext, Unavailable, Worker, Workspace } from '../../application';
+import { failure, text } from './text.ts';
 
-// What Terminals remembers of a terminal it started: the name its tab was given and the number in it. The names
-// of one worker's terminals are one value in the store, so every surface lists the same terminals by the same
-// names.
-export interface Named { title: string; number: number }
+// What Terminals remembers of a terminal it started: the name its tab was given and the number in it, and the
+// place it was started for: absent for the worker's home, else the name its slot's terminals share. The names of
+// one worker's terminals are one value in the store, so every surface lists the same terminals by the same names.
+export interface Named { title: string; number: number; place?: string }
 export type Names = Record<string, Named>;
 
 // One terminal as the list shows it: by the name Terminals gave it, or by its program where something else opened
 // it, with the directory it started in.
 export interface Row { id: string; title: string; cwd: string; exited: boolean; exitCode: number | null }
 
-// One worker as the list shows it: its terminals oldest first, or why they could not be listed.
-export interface Group { workerId: string; title: string; connected: boolean; rows: Row[]; problem: string }
+// One slot of a workspace as the list shows it: what it is called, its directory, what its provisioner shows of
+// it, the session holding it, and why no session can work in it, '' while one can. `place` is what the terminals
+// opened in it are named by.
+export interface SlotDisplay { label: string; value: string }
+export interface SlotView { id: string; label: string; directory: string; display: SlotDisplay[]; sessionId: string | null; gone: string; place: string }
+
+// One workspace of the worker as the list shows it, with its slots in its provisioner's order.
+export interface WorkspaceView { id: string; name: string; unlimited: boolean; problem: string; slots: SlotView[] }
+
+// One worker as the list shows it: its terminals oldest first, or why they could not be listed; and its
+// workspaces by name, or why the workspaces could not be listed.
+export interface Group { workerId: string; title: string; connected: boolean; rows: Row[]; problem: string; workspaces: WorkspaceView[]; workspacesProblem: string }
 
 export const namesKey = (workerId: string): string => `terminals/${workerId}`;
 
 function isNamed(value: unknown): value is Named {
-  return typeof value === 'object' && value !== null && typeof (value as Named).title === 'string' && Number.isInteger((value as Named).number);
+  if (typeof value !== 'object' || value === null) return false;
+  const named = value as Named;
+  return typeof named.title === 'string' && Number.isInteger(named.number) && (named.place === undefined || typeof named.place === 'string');
 }
 
 export async function readNames(context: SurfaceContext, workerId: string): Promise<Names> {
@@ -31,9 +43,10 @@ async function writeNames(context: SurfaceContext, workerId: string, names: Name
   else await context.store.putJson({ key: namesKey(workerId), value: names });
 }
 
-// The lowest number no terminal of the worker has, so the names stay short as terminals come and go.
-export function nextNumber(names: Names): number {
-  const taken = new Set(Object.values(names).map((named) => named.number));
+// The lowest number no terminal of the worker started for the same place has, so the names stay short as
+// terminals come and go. The place '' is the worker's home.
+export function nextNumber(names: Names, place = ''): number {
+  const taken = new Set(Object.values(names).filter((named) => (named.place ?? '') === place).map((named) => named.number));
   let number = 1;
   while (taken.has(number)) number += 1;
   return number;
@@ -56,6 +69,43 @@ async function forgetGone(context: SurfaceContext, workerId: string, listed: rea
   if (Object.keys(kept).length !== Object.keys(names).length) await writeNames(context, workerId, kept);
 }
 
+function lastSegment(directory: string): string {
+  const trimmed = directory.replace(/[\\/]+$/, '');
+  const segment = trimmed.slice(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1);
+  return segment === '' ? directory : segment;
+}
+
+// The worker's workspaces by name, each slot called by the last part of its directory, or by its place in the
+// workspace where it has none. Where every slot shares one directory, as in a workspace with no limit, its
+// terminals are named by the workspace alone.
+export function workspacesOf(context: SurfaceContext, workspaces: readonly Workspace[], workerId: string): WorkspaceView[] {
+  return workspaces
+    .filter((workspace) => workspace.workerId === workerId)
+    .map((workspace): WorkspaceView => {
+      const slots = workspace.slots();
+      const shared = new Set(slots.map((slot) => slot.directory)).size <= 1;
+      return {
+        id: workspace.id,
+        name: workspace.name,
+        unlimited: workspace.slotCount() === null,
+        problem: workspace.problem() ?? '',
+        slots: slots.map((slot, index): SlotView => {
+          const label = slot.directory === '' ? text(context, 'slot.numbered', { number: index + 1 }) : lastSegment(slot.directory);
+          return {
+            id: slot.id,
+            label,
+            directory: slot.directory,
+            display: slot.display.map((entry) => ({ label: entry.label, value: entry.value })),
+            sessionId: slot.sessionId,
+            gone: slot.goneReason ?? '',
+            place: shared ? workspace.name : text(context, 'slot.place', { workspace: workspace.name, slot: label }),
+          };
+        }),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 interface Watched { listed: readonly ListedTerminal[] | null; problem: string; subscription: Subscription | null; ended: boolean }
 
 // Follows every worker and the terminals open on each connected one, as each worker sends them, handing `shown`
@@ -65,6 +115,8 @@ interface Watched { listed: readonly ListedTerminal[] | null; problem: string; s
 export function watchTerminals(context: SurfaceContext, shown: (groups: Result<Group[]>) => void): { ready: Promise<void>; again(): Promise<void>; stop(): void } {
   const watched = new Map<string, Watched>();
   let workers: readonly Worker[] = [];
+  let workspaces: readonly Workspace[] = [];
+  let workspacesProblem = '';
   let stopped = false;
   let shownLast = 0;
   let syncing: Promise<void> = Promise.resolve();
@@ -76,7 +128,15 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
       const connected = worker.isConnected();
       const at = connected ? watched.get(worker.id) : undefined;
       const names = await readNames(context, worker.id);
-      return { workerId: worker.id, title: worker.title(), connected, rows: at?.listed ? rowsOf(context, at.listed, names) : [], problem: at?.problem ?? '' };
+      return {
+        workerId: worker.id,
+        title: worker.title(),
+        connected,
+        rows: at?.listed ? rowsOf(context, at.listed, names) : [],
+        problem: at?.problem ?? '',
+        workspaces: workspacesOf(context, workspaces, worker.id),
+        workspacesProblem,
+      };
     }));
     if (!stopped && asked === shownLast) shown({ ok: true, value: groups });
   };
@@ -111,7 +171,17 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
     }
   };
 
+  const readWorkspaces = async (): Promise<void> => {
+    const listed = await context.workspaces.list();
+    if (stopped) return;
+    if (listed.ok) {
+      workspaces = listed.value;
+      workspacesProblem = '';
+    } else workspacesProblem = listed.message;
+  };
+
   const sync = async (): Promise<void> => {
+    await readWorkspaces();
     const listed = await context.workers.list();
     if (stopped) return;
     if (!listed.ok) {
@@ -134,8 +204,16 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
     return syncing;
   };
 
+  const workspacesChanged = (): void => {
+    syncing = syncing.then(async () => {
+      await readWorkspaces();
+      if (!stopped) await show();
+    });
+  };
+
   const changes = [
     context.workers.onChanged(() => void again()),
+    context.workspaces.onChanged(workspacesChanged),
     context.store.watch('terminals/', () => void show()),
   ];
   return {
@@ -150,15 +228,37 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
   };
 }
 
-// Starts a terminal on the worker and opens it as a tab, named by the worker and the lowest number free there.
-export async function startTerminal(context: SurfaceContext, worker: Worker): Promise<Result<OpenedTerminal>> {
-  const names = await readNames(context, worker.id);
-  const number = nextNumber(names);
-  const title = text(context, 'terminal.title', { worker: worker.title(), number });
-  const opened = await context.terminals.open({ workerId: worker.id, title });
+const longestTitle = 120;
+const numberRoom = 10;
+
+function placeOf(name: string): string {
+  const room = longestTitle - numberRoom;
+  return name.length <= room ? name : `${name.slice(0, room - 1)}\u2026`;
+}
+
+async function startNamed(context: SurfaceContext, workerId: string, name: string, place: string, cwd: string): Promise<Result<OpenedTerminal>> {
+  const number = nextNumber(await readNames(context, workerId), place);
+  const title = text(context, 'terminal.title', { place: placeOf(name), number });
+  const opened = await context.terminals.open(cwd === '' ? { workerId, title } : { workerId, title, cwd });
   if (!opened.ok) return opened;
-  await writeNames(context, worker.id, { ...(await readNames(context, worker.id)), [opened.value.terminalId]: { title, number } });
+  const named: Named = place === '' ? { title, number } : { title, number, place };
+  await writeNames(context, workerId, { ...(await readNames(context, workerId)), [opened.value.terminalId]: named });
   return opened;
+}
+
+// Starts a terminal in the worker's home and opens it as a tab, named by the worker and the lowest number free
+// among the terminals started there.
+export function startTerminal(context: SurfaceContext, worker: Worker): Promise<Result<OpenedTerminal>> {
+  return startNamed(context, worker.id, worker.title(), '', '');
+}
+
+// Starts a terminal in the slot's directory and opens it as a tab, named by the slot's place and the lowest
+// number free among the terminals started for it. The slot is not held: a session can take it all the while. A
+// slot no session can work in, or one with no directory, opens nothing and says why.
+export function startInSlot(context: SurfaceContext, workerId: string, slot: SlotView): Promise<Result<OpenedTerminal>> {
+  if (slot.gone !== '') return Promise.resolve(failure(text(context, 'slot.gone', { reason: slot.gone }), false));
+  if (slot.directory === '') return Promise.resolve(failure(text(context, 'slot.no_directory'), false));
+  return startNamed(context, workerId, slot.place, slot.place, slot.directory);
 }
 
 // Brings the terminal's tab forward, or opens one on it again where its tab was closed.

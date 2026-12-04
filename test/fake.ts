@@ -1,9 +1,12 @@
-import type { ActionContext, ListedTerminal, OpenTerminalRequest, Result } from '../../application';
+import type { ActionContext, ListedTerminal, OpenTerminalRequest, Result, SlotDisplayEntry, WorkspaceChange } from '../../application';
 import translations from '../translations.json' with { type: 'json' };
 
 // An installation as Terminals sees it through its context: workers, the terminals open on each and who follows
-// them, the store, and a deck whose target takes Frontier's Terminal, or has none.
+// them, the workspaces on each with their slots, the store, and a deck whose target takes Frontier's Terminal, or
+// has none.
 export interface FakeWorker { id: string; title: string; connected: boolean; reachable: boolean; terminals: ListedTerminal[] }
+export interface FakeSlot { id: string; directory: string; display: SlotDisplayEntry[]; sessionId: string | null; goneReason: string | null }
+export interface FakeWorkspace { id: string; name: string; workerId: string; slotCount: number | null; slots: FakeSlot[]; problem: string | null }
 
 type Heard = (terminals: Result<readonly ListedTerminal[]>) => void;
 
@@ -19,6 +22,10 @@ export class FakeInstallation {
   // What closing a tab answers in place of closing it; null closes it.
   closing: { ok: false; retriable?: boolean; unavailable?: true; message: string } | null = null;
   minted = 0;
+  workspaces: FakeWorkspace[] = [];
+  // What listing the workspaces answers in place of listing them; null lists them.
+  workspacesListing: { ok: false; retriable: boolean; message: string } | null = null;
+  private workspaceHandlers = new Set<(change: WorkspaceChange) => void>();
   // Who follows each worker's terminals, and how many times a watch was asked of it.
   followers = new Map<string, Set<Heard>>();
   watches = new Map<string, number>();
@@ -29,6 +36,23 @@ export class FakeInstallation {
     const worker = { id, title, connected, reachable: true, terminals: [] };
     this.workers.push(worker);
     return worker;
+  }
+
+  // A workspace on the worker with a slot in each directory given, each free and working.
+  workspace(workerId: string, id: string, name: string, directories: string[], slotCount: number | null = directories.length): FakeWorkspace {
+    const slots = directories.map((directory, index) => ({ id: `${id}-slot-${index + 1}`, directory, display: [], sessionId: null, goneReason: null }));
+    const workspace = { id, name, workerId, slotCount, slots, problem: null };
+    this.workspaces.push(workspace);
+    return workspace;
+  }
+
+  // A workspace set up, changed or removed, or a slot of it made, taken or freed, as the installation announces it.
+  workspaceChanged(id: string, kind: WorkspaceChange['kind'] = 'changed'): void {
+    for (const handler of [...this.workspaceHandlers]) handler({ id, kind });
+  }
+
+  workspaceFollowers(): number {
+    return this.workspaceHandlers.size;
   }
 
   // A terminal opened on the worker by someone else, as its Worker announces it.
@@ -85,6 +109,24 @@ export class FakeInstallation {
         onChanged: (handler: () => void) => {
           this.workerHandlers.add(handler);
           return { unsubscribe: () => { this.workerHandlers.delete(handler); } };
+        },
+      },
+      workspaces: {
+        list: async () => {
+          if (this.workspacesListing !== null) return this.workspacesListing;
+          return ok(this.workspaces.map((workspace) => ({
+            id: workspace.id,
+            name: workspace.name,
+            workerId: workspace.workerId,
+            applicationId: 'github.com/frontierengineer/application-git-worktrees',
+            slotCount: () => workspace.slotCount,
+            slots: () => workspace.slots.map((slot) => ({ ...slot, display: slot.display.map((entry) => ({ ...entry })) })),
+            problem: () => workspace.problem,
+          })));
+        },
+        onChanged: (handler: (change: WorkspaceChange) => void) => {
+          this.workspaceHandlers.add(handler);
+          return { unsubscribe: () => { this.workspaceHandlers.delete(handler); } };
         },
       },
       store: {
