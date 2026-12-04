@@ -63,13 +63,16 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
         : group.connected ? t('info.slot', { directory: slot.directory }) : t('info.slot_offline', { directory: slot.directory, worker: group.title });
     const shown = slot.display.map((entry) => `${entry.label}: ${entry.value}`).join(', ');
     const holder = slot.sessionId === null ? t('slot.free') : t('slot.held', { session: slot.sessionId });
+    // The row says a value its Provisioner shows only once: the Slot's name and whether it is free are said above it.
+    const said = [slot.label, holder].map((each) => each.toLowerCase());
+    const told = slot.display.map((entry) => entry.value).filter((value) => !said.includes(value.toLowerCase())).join(' \u00b7 ');
     const label = t('slot.open', { slot: slot.label, workspace: workspace.name });
     return h('li', { class: 'entry-row slot', 'data-slot': slot.id, 'data-gone': String(gone), 'data-held': String(slot.sessionId !== null) },
       h('button', { type: 'button', class: 'entry', disabled: !opens, 'aria-label': label, title: label, 'data-info-title': label, 'data-info': shown === '' ? info : `${info} ${shown}.`, onclick: () => void act(() => startInSlot(context, group.workerId, slot)) },
         icon('folder'),
         h('span', { class: 'entry-title' }, slot.label),
         h('span', { class: 'entry-meta', 'data-tone': gone ? 'danger' : undefined }, gone ? t('slot.gone', { reason: slot.gone }) : holder),
-        shown !== '' && h('span', { class: 'entry-meta' }, slot.display.map((entry) => entry.value).join(' \u00b7 ')),
+        told !== '' && h('span', { class: 'entry-meta' }, told),
       ),
     );
   };

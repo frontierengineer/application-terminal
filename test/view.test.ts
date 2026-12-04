@@ -85,7 +85,7 @@ test('under a worker its workspaces list their slots: a free one, one held by a 
   const page = await open('dark', 'window.mountView()');
   await page.locator('[data-slot="ws-1-slot-3"]').waitFor();
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[data-worker="w1"] [data-workspace]')].map((each) => each.querySelector('h3').textContent)`), ['frontier', 'notes']);
-  assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-1')), { text: 'wt-1Free', disabled: false, label: 'Open a terminal in wt-1 of frontier', info: 'Opens a terminal in /src/frontier/.worktrees/wt-1, as a tab beside this list. The slot is not held: a session can still take it.' });
+  assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-1')), { text: 'wt-1Free857f56c', disabled: false, label: 'Open a terminal in wt-1 of frontier', info: 'Opens a terminal in /src/frontier/.worktrees/wt-1, as a tab beside this list. The slot is not held: a session can still take it. Worktree: wt-1, Branch: Free, Commit: 857f56c.' }, 'what its Provisioner shows is said once: its name and Free are not repeated');
   assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-2')), { text: 'wt-2Held by session session-7fix-login \u00b7 1a2b3c4', disabled: false, label: 'Open a terminal in wt-2 of frontier', info: 'Opens a terminal in /src/frontier/.worktrees/wt-2, as a tab beside this list. The slot is not held: a session can still take it. Branch: fix-login, Commit: 1a2b3c4.' });
   assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-3')), { text: 'wt-3Unavailable: Its directory is gone from the worker.', disabled: true, label: 'Open a terminal in wt-3 of frontier', info: 'Opens nothing while no session can work in it: Its directory is gone from the worker.' });
   assert.deepEqual(await page.evaluate(slotSeen('ws-2-slot-1')), { text: 'notesFree', disabled: false, label: 'Open a terminal in notes of notes', info: 'Opens a terminal in /home/me/notes, as a tab beside this list. The slot is not held: a session can still take it.' }, 'a shared directory lists its free slot before any session');
@@ -102,9 +102,10 @@ test('a slot pressed by keyboard opens a terminal in its directory, and the list
   await page.evaluate(`(() => {
     const installation = window.installation;
     installation.workspaces[0].slots[0].sessionId = 'session-9';
+    installation.workspaces[0].slots[0].display = [{ label: 'Worktree', value: 'wt-1' }, { label: 'Branch', value: 'tidy-up' }, { label: 'Commit', value: '857f56c' }];
     installation.workspaces[0].slots.pop();
     installation.workspaceChanged('ws-1');
   })()`);
   await page.waitForFunction(`document.querySelector('[data-slot="ws-1-slot-1"]')?.dataset.held === 'true' && document.querySelector('[data-slot="ws-1-slot-3"]') === null`);
-  assert.equal(await page.evaluate(`document.querySelector('[data-slot="ws-1-slot-1"]').textContent`), 'wt-1Held by session session-9');
+  assert.equal(await page.evaluate(`document.querySelector('[data-slot="ws-1-slot-1"]').textContent`), 'wt-1Held by session session-9tidy-up \u00b7 857f56c');
 });
