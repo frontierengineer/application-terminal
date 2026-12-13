@@ -1,6 +1,6 @@
-import type { PanelContext, PanelMountAnswer, Result } from '../../../application';
+import type { Failure, PanelContext, PanelMountAnswer, Result, Unavailable } from '../../../application';
 import { type Group, type Row, type SlotView, type WorkspaceView, endTerminal, showTerminal, startInSlot, startTerminal, watchTerminals } from '../terminals.ts';
-import { text } from '../text.ts';
+import { failedToast, sentence, text } from '../text.ts';
 import { ds, h, icon, style } from './dom.ts';
 import { css } from './styles.ts';
 
@@ -25,12 +25,12 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
 
   let drawn = '';
 
-  const said = (answer: Result<unknown> | void | { ok: false; message: string }): void => {
-    problem.textContent = answer && !answer.ok ? answer.message : '';
-  };
+  const failed = (undone: string, why: Failure | Unavailable): void => void context.toasts.show(failedToast(t, undone, why));
 
-  const act = async (run: () => Promise<Result<unknown> | void | { ok: false; message: string }>): Promise<void> => {
-    said(await run());
+  // What an act did shows in the list or as a tab, so only why it did not is said.
+  const act = async (undone: string, run: () => Promise<Result<unknown>>): Promise<void> => {
+    const answer = await run();
+    if (!answer.ok) failed(undone, answer);
   };
 
   const end = async (group: Group, row: Row): Promise<void> => {
@@ -38,13 +38,16 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
       const confirmed = await context.modals.confirm({ title: t('end.title', { title: row.title }), message: t('end.message', { title: row.title }), confirmLabel: t('end.confirm'), danger: true });
       if (!confirmed.ok || confirmed.value !== true) return;
     }
-    await act(() => endTerminal(context, group.workerId, row.id));
+    const kept = await endTerminal(context, group.workerId, row.id);
+    if (kept?.left === 'terminal') failed(t('end.failed', { title: row.title }), kept.why);
+    // Its row has left the list with its shell, so the tab is the person's to close.
+    if (kept?.left === 'tab') void context.toasts.show({ text: t('end.tab_kept', { title: row.title, reason: sentence(kept.why.message) }), tone: 'warning', priority: 'normal' });
   };
 
   const rowOf = (group: Group, row: Row): HTMLElement => {
     const meta = row.exited ? (row.exitCode === null ? t('list.exited') : t('list.exited_code', { code: row.exitCode })) : '';
     return h('li', { class: 'entry-row', 'data-exited': String(row.exited), 'data-terminal': row.id },
-      h('button', { type: 'button', class: 'entry', 'data-info-title': row.title, 'data-info': row.cwd === '' ? t('info.entry') : t('info.entry_in', { cwd: row.cwd }), onclick: () => void act(() => showTerminal(context, group.workerId, row)) },
+      h('button', { type: 'button', class: 'entry', 'data-info-title': row.title, 'data-info': row.cwd === '' ? t('info.entry') : t('info.entry_in', { cwd: row.cwd }), onclick: () => void act(t('list.not_opened', { title: row.title }), () => showTerminal(context, group.workerId, row)) },
         icon('terminal'),
         h('span', { class: 'entry-title' }, row.title),
         meta !== '' && h('span', { class: 'entry-meta' }, meta),
@@ -68,7 +71,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
     const told = slot.display.map((entry) => entry.value).filter((value) => !said.includes(value.toLowerCase())).join(' \u00b7 ');
     const label = t('slot.open', { slot: slot.label, workspace: workspace.name });
     return h('li', { class: 'entry-row slot', 'data-slot': slot.id, 'data-gone': String(gone), 'data-held': String(slot.sessionId !== null) },
-      h('button', { type: 'button', class: 'entry', disabled: !opens, 'aria-label': label, title: label, 'data-info-title': label, 'data-info': shown === '' ? info : `${info} ${shown}.`, onclick: () => void act(() => startInSlot(context, group.workerId, slot)) },
+      h('button', { type: 'button', class: 'entry', disabled: !opens, 'aria-label': label, title: label, 'data-info-title': label, 'data-info': shown === '' ? info : `${info} ${shown}.`, onclick: () => void act(t('slot.not_started', { slot: slot.label, workspace: workspace.name }), () => startInSlot(context, group.workerId, slot)) },
         icon('folder'),
         h('span', { class: 'entry-title' }, slot.label),
         h('span', { class: 'entry-meta', 'data-tone': gone ? 'danger' : undefined }, gone ? t('slot.gone', { reason: slot.gone }) : holder),
@@ -101,7 +104,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
       h('div', { class: 'worker-head' },
         h('span', { class: 'dot', 'data-connected': String(group.connected), role: 'img', 'aria-label': t(group.connected ? 'list.connected' : 'list.offline'), title: t(group.connected ? 'list.connected' : 'list.offline') }),
         h('h2', { title: group.title }, group.title),
-        h('button', { type: 'button', class: 'new', 'data-variant': 'ghost', 'data-size': 'small', disabled: !group.connected, title: t('list.new', { worker: group.title }), 'aria-label': t('list.new', { worker: group.title }), 'data-info-title': t('list.new', { worker: group.title }), 'data-info': t(group.connected ? 'info.new' : 'info.new_offline', { worker: group.title }), onclick: () => void act(start) }, icon('plus')),
+        h('button', { type: 'button', class: 'new', 'data-variant': 'ghost', 'data-size': 'small', disabled: !group.connected, title: t('list.new', { worker: group.title }), 'aria-label': t('list.new', { worker: group.title }), 'data-info-title': t('list.new', { worker: group.title }), 'data-info': t(group.connected ? 'info.new' : 'info.new_offline', { worker: group.title }), onclick: () => void act(t('list.not_started', { worker: group.title }), start) }, icon('plus')),
       ),
       group.problem !== '' && h('p', { class: 'none', role: 'status' }, t('list.unreachable', { reason: group.problem })),
       group.rows.length > 0 && h('ul', { 'aria-label': group.title }, group.rows.map((row) => rowOf(group, row))),
@@ -122,8 +125,8 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
   };
 
   const watching = watchTerminals(context, (groups) => {
+    problem.textContent = groups.ok ? '' : groups.message;
     if (groups.ok) draw(groups.value);
-    else said(groups);
   });
   const focused = context.lifecycle.onFocus(() => void watching.again());
   context.lifecycle.onUnmount(() => {

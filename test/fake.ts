@@ -1,4 +1,4 @@
-import type { ActionContext, ListedTerminal, OpenTerminalRequest, Result, SlotDisplayEntry, WorkspaceChange } from '../../application';
+import type { ActionContext, Failure, ListedTerminal, OpenTerminalRequest, Result, SlotDisplayEntry, Unavailable, WorkspaceChange } from '../../application';
 import translations from '../translations.json' with { type: 'json' };
 
 // An installation as Terminals sees it through its context: workers, the terminals open on each and who follows
@@ -21,6 +21,9 @@ export class FakeInstallation {
   closed: string[] = [];
   // What closing a tab answers in place of closing it; null closes it.
   closing: { ok: false; retriable?: boolean; unavailable?: true; message: string } | null = null;
+  // What ending a terminal, and listing the workers, answers in place of doing so; null does so.
+  ending: Failure | Unavailable | null = null;
+  workersListing: Failure | null = null;
   minted = 0;
   workspaces: FakeWorkspace[] = [];
   // What listing the workspaces answers in place of listing them; null lists them.
@@ -105,7 +108,7 @@ export class FakeInstallation {
     return {
       translate: (token: string) => words[token] ?? token,
       workers: {
-        list: async () => ok(this.workers.map((worker) => ({ id: worker.id, title: () => worker.title, isConnected: () => worker.connected }))),
+        list: async () => this.workersListing ?? ok(this.workers.map((worker) => ({ id: worker.id, title: () => worker.title, isConnected: () => worker.connected }))),
         onChanged: (handler: () => void) => {
           this.workerHandlers.add(handler);
           return { unsubscribe: () => { this.workerHandlers.delete(handler); } };
@@ -173,6 +176,7 @@ export class FakeInstallation {
           return ok({ instanceId: `tab-${terminalId}`, targetId: 'target-1', created, terminalId });
         },
         end: async (workerId: string, terminalId: string) => {
+          if (this.ending !== null) return this.ending;
           const worker = this.workers.find((each) => each.id === workerId);
           if (worker === undefined || !worker.connected) return { ok: false, unavailable: true, message: 'The worker cannot be reached.' };
           if (!worker.terminals.some((terminal) => terminal.id === terminalId)) return { ok: false, retriable: false, message: `No terminal ${terminalId} is open here.` };

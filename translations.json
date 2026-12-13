@@ -3,7 +3,9 @@
     "action.no_worker": "No worker is connected, so there is nowhere to start a terminal.",
     "action.worker_gone": "That worker is no longer part of this installation.",
     "end.confirm": "End terminal",
+    "end.failed": "{title} was not ended.",
     "end.message": "The shell of {title} ends, and whatever runs in it is stopped. This cannot be undone.",
+    "end.tab_kept": "{title} ended, but its tab was not closed. {reason} Close the tab yourself.",
     "end.title": "End {title}?",
     "info.end": "Ends its shell and whatever runs in it, after asking, and closes its tab.",
     "info.end_exited": "Takes it off the list and closes its tab.",
@@ -25,6 +27,8 @@
     "list.label": "Workers and their terminals",
     "list.new": "New terminal on {worker}",
     "list.none": "No terminals",
+    "list.not_opened": "{title} was not opened.",
+    "list.not_started": "No terminal was started on {worker}.",
     "list.offline": "Offline",
     "list.slots": "Slots of {workspace}",
     "list.unreachable": "Its terminals could not be listed: {reason}",
@@ -34,11 +38,13 @@
     "slot.gone": "Unavailable: {reason}",
     "slot.held": "Held by session {session}",
     "slot.no_directory": "That slot has no directory to start a terminal in.",
+    "slot.not_started": "No terminal was started in {slot} of {workspace}.",
     "slot.numbered": "Slot {number}",
     "slot.open": "Open a terminal in {slot} of {workspace}",
     "slot.place": "{workspace} {slot}",
     "terminal.shell": "Shell",
     "terminal.title": "{place}: {number}",
+    "toast.try_again": "Try again.",
     "workspace.none": "No slots yet"
   }
 }

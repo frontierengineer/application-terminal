@@ -268,11 +268,11 @@ export function showTerminal(context: SurfaceContext, workerId: string, row: Row
 
 // Ends the terminal's shell, forgets its name and closes its tab. One its worker no longer has is forgotten, and
 // its tab closed, all the same. A tab that could not be closed is said; with no deck showing there is none.
-export async function endTerminal(context: SurfaceContext, workerId: string, terminalId: string): Promise<void | Failure | Unavailable> {
+export async function endTerminal(context: SurfaceContext, workerId: string, terminalId: string): Promise<undefined | { left: 'terminal' | 'tab'; why: Failure | Unavailable }> {
   const ended = await context.terminals.end(workerId, terminalId);
-  if (!ended.ok && (ended.unavailable || ended.retriable)) return ended;
+  if (!ended.ok && (ended.unavailable || ended.retriable)) return { left: 'terminal', why: ended };
   const { [terminalId]: gone, ...kept } = await readNames(context, workerId);
   if (gone !== undefined) await writeNames(context, workerId, kept);
   const closed = await context.terminals.close(terminalId);
-  if (!closed.ok && !closed.unavailable) return closed;
+  if (!closed.ok && !closed.unavailable) return { left: 'tab', why: closed };
 }

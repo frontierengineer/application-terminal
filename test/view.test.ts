@@ -109,3 +109,52 @@ test('a slot pressed by keyboard opens a terminal in its directory, and the list
   await page.waitForFunction(`document.querySelector('[data-slot="ws-1-slot-1"]')?.dataset.held === 'true' && document.querySelector('[data-slot="ws-1-slot-3"]') === null`);
   assert.equal(await page.evaluate(`document.querySelector('[data-slot="ws-1-slot-1"]').textContent`), 'wt-1Held by session session-9tidy-up \u00b7 857f56c');
 });
+
+interface Toasted { text: string; tone: string; priority?: string }
+const toasted = async (page: Page): Promise<Toasted[]> => {
+  await page.waitForFunction('window.toasts.length > 0');
+  return page.evaluate<Toasted[]>('window.toasts.splice(0)');
+};
+const inline = "[...document.querySelectorAll('[role=\"alert\"]')].map((each) => each.textContent).join('')";
+const press = async (page: Page, selector: string): Promise<void> => {
+  await page.locator(selector).focus();
+  await page.keyboard.press('Enter');
+};
+
+test('what did not come of an act is said in a toast by what was pressed, staying only where something has to change first, and nothing is said of it in the list', { skip }, async () => {
+  const page = await open('light', 'window.mountView()');
+  await page.locator('[data-terminal="t2"]').waitFor();
+  await page.evaluate('window.installation.tabs = null');
+  const noTarget = 'This deck has no target for Terminal to open in.';
+  await press(page, '[data-terminal="t1"] .entry');
+  assert.deepEqual(await toasted(page), [{ text: `zsh was not opened. ${noTarget}`, tone: 'danger' }]);
+  await press(page, '[data-worker="w2"] .new');
+  assert.deepEqual(await toasted(page), [{ text: `No terminal was started on Studio. ${noTarget}`, tone: 'danger' }]);
+  await press(page, '[data-slot="ws-1-slot-1"] button');
+  assert.deepEqual(await toasted(page), [{ text: `No terminal was started in wt-1 of frontier. ${noTarget}`, tone: 'danger' }]);
+
+  await page.evaluate("window.installation.ending = { ok: false, retriable: true, message: 'the worker did not answer' }");
+  await press(page, '[data-terminal="t2"] .end');
+  assert.deepEqual(await toasted(page), [{ text: 'htop was not ended. The worker did not answer. Try again.', tone: 'danger' }]);
+  await page.evaluate("window.installation.ending = null; window.installation.closing = { ok: false, retriable: true, message: 'The deck could not be kept.' }");
+  await press(page, '[data-terminal="t2"] .end');
+  assert.deepEqual(await toasted(page), [{ text: 'htop ended, but its tab was not closed. The deck could not be kept. Close the tab yourself.', tone: 'warning', priority: 'normal' }]);
+  assert.equal(await page.evaluate(inline), '');
+
+  await page.evaluate("window.installation.tabs = new Map(); window.installation.workers = window.installation.workers.filter((worker) => worker.id !== 'w2')");
+  await press(page, '[data-worker="w2"] .new');
+  assert.deepEqual(await toasted(page), [{ text: 'No terminal was started on Studio. That worker is no longer part of this installation.', tone: 'danger', priority: 'high' }]);
+  await press(page, '[data-terminal="t1"] .entry');
+  await page.waitForFunction("window.installation.front === 't1'");
+  assert.deepEqual(await page.evaluate('window.toasts'), [], 'a tab that opened says so itself');
+});
+
+test('a list of workers that could not be read is said in the list while it is so, and in no toast', { skip }, async () => {
+  const page = await open('light', 'window.mountView()');
+  await page.locator('[data-terminal="t2"]').waitFor();
+  await page.evaluate("window.installation.workersListing = { ok: false, retriable: true, message: 'The Host is away.' }; window.installation.reconnect('w1')");
+  await page.waitForFunction(`${inline} === 'The Host is away.'`);
+  await page.evaluate("window.installation.workersListing = null; window.installation.reconnect('w1')");
+  await page.waitForFunction(`${inline} === ''`);
+  assert.deepEqual(await page.evaluate('window.toasts'), []);
+});

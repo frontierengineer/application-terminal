@@ -306,13 +306,13 @@ test('ending a terminal closes its tab once its shell has ended, also for one it
   assert.deepEqual([installation.closed, [...installation.tabs!.keys()]], [['term-1', 'term-2'], []], 'a tab left on a terminal that is gone is closed all the same');
   await startTerminal(context, workerSeen!);
   installation.closing = { ok: false, retriable: true, message: 'The deck could not be kept.' };
-  assert.deepEqual(await endTerminal(context, 'w1', 'term-3'), { ok: false, retriable: true, message: 'The deck could not be kept.' }, 'a tab that could not be closed is said');
+  assert.deepEqual(await endTerminal(context, 'w1', 'term-3'), { left: 'tab', why: { ok: false, retriable: true, message: 'The deck could not be kept.' } }, 'a tab that could not be closed is said');
   assert.deepEqual(installation.ended, ['term-1', 'term-3'], 'its shell is ended all the same');
   await startTerminal(context, workerSeen!);
   installation.closing = { ok: false, unavailable: true, message: 'No deck shows.' };
   assert.equal(await endTerminal(context, 'w1', 'term-4'), undefined, 'with no deck showing there is no tab to close, and nothing to say');
   worker.connected = false;
   installation.closed = [];
-  assert.equal((await endTerminal(context, 'w1', 'term-9') as { unavailable?: boolean }).unavailable, true);
+  assert.deepEqual(await endTerminal(context, 'w1', 'term-9'), { left: 'terminal', why: { ok: false, unavailable: true, message: 'The worker cannot be reached.' } });
   assert.deepEqual(installation.closed, [], 'a terminal that could not be ended keeps its tab');
 });
