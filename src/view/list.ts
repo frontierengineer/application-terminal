@@ -25,7 +25,8 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
 
   let drawn = '';
 
-  const failed = (undone: string, why: Failure | Unavailable): void => void context.toasts.show(failedToast(t, undone, why));
+  // An older Frontier gives no toasts, and the act finishes there all the same.
+  const failed = (undone: string, why: Failure | Unavailable): void => void context.toasts?.show(failedToast(t, undone, why));
 
   // What an act did shows in the list or as a tab, so only why it did not is said.
   const act = async (undone: string, run: () => Promise<Result<unknown>>): Promise<void> => {
@@ -41,7 +42,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
     const kept = await endTerminal(context, group.workerId, row.id);
     if (kept?.left === 'terminal') failed(t('end.failed', { title: row.title }), kept.why);
     // Its row has left the list with its shell, so the tab is the person's to close.
-    if (kept?.left === 'tab') void context.toasts.show({ text: t('end.tab_kept', { title: row.title, reason: sentence(kept.why.message) }), tone: 'warning', priority: 'normal' });
+    if (kept?.left === 'tab') void context.toasts?.show({ text: t('end.tab_kept', { title: row.title, reason: sentence(kept.why.message) }), tone: 'warning', priority: 'normal' });
   };
 
   const rowOf = (group: Group, row: Row): HTMLElement => {
