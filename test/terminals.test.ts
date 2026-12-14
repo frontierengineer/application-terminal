@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newTerminal } from '../src/actions.ts';
-import { endTerminal, type Group, namesKey, nextNumber, showTerminal, type SlotView, startInSlot, startTerminal, watchTerminals } from '../src/terminals.ts';
+import { endTerminal, type Group, namesKey, namesTerminals, nextNumber, renameTerminal, showTerminal, type SlotView, startInSlot, startTerminal, watchTerminals } from '../src/terminals.ts';
 import { FakeInstallation } from './fake.ts';
 
 async function settled(): Promise<void> {
@@ -105,9 +105,9 @@ test('a terminal whose shell exited says so until it is ended, one its worker no
 test('every terminal open on the worker is listed once, whoever opened it: by its name where Terminals started it, by its program otherwise, and one a core Terminal tab shows comes forward in that tab', async () => {
   const installation = new FakeInstallation();
   const laptop = installation.worker('w1', 'Laptop');
-  laptop.terminals.push({ id: 'theirs', command: 'top', cwd: '/srv', openedAt: '2026-01-01T00:00:00.000Z', exited: false, exitCode: null });
-  laptop.terminals.push({ id: 'core-1', command: '/bin/bash', cwd: '/home/me/notes', openedAt: '2026-01-01T00:00:00.500Z', exited: false, exitCode: null });
-  laptop.terminals.push({ id: 'bare', command: '', cwd: '', openedAt: '2026-01-01T00:00:00.700Z', exited: false, exitCode: null });
+  laptop.terminals.push({ id: 'theirs', title: '', command: 'top', cwd: '/srv', openedAt: '2026-01-01T00:00:00.000Z', exited: false, exitCode: null });
+  laptop.terminals.push({ id: 'core-1', title: '', command: '/bin/bash', cwd: '/home/me/notes', openedAt: '2026-01-01T00:00:00.500Z', exited: false, exitCode: null });
+  laptop.terminals.push({ id: 'bare', title: '', command: '', cwd: '', openedAt: '2026-01-01T00:00:00.700Z', exited: false, exitCode: null });
   installation.tabs!.set('core-1', 'Notes source');
   await start(installation, 'w1');
   const rows = (await groups(installation))[0]!.rows;
@@ -124,7 +124,7 @@ test('the list follows the terminals as each worker sends them: one opened elsew
   await settled();
   assert.deepEqual(watching.latest().map((group) => [group.workerId, group.connected, group.rows.length]), [['w1', true, 0], ['w2', false, 0]]);
   assert.deepEqual([installation.watches.get('w1'), installation.watches.get('w2')], [1, undefined], 'only a connected worker is watched');
-  installation.openElsewhere('w1', { id: 'theirs', command: '/usr/bin/htop', cwd: '/srv', openedAt: '2026-01-01T00:00:00.000Z', exited: false, exitCode: null });
+  installation.openElsewhere('w1', { id: 'theirs', title: '', command: '/usr/bin/htop', cwd: '/srv', openedAt: '2026-01-01T00:00:00.000Z', exited: false, exitCode: null });
   await settled();
   assert.deepEqual(watching.latest()[0]!.rows.map((row) => row.title), ['htop']);
   await start(installation, 'w1');
@@ -171,6 +171,55 @@ test('the New terminal action starts one on the worker chosen, or on the first c
   assert.equal(await newTerminal(installation.context(), { worker: 'w3' }), undefined);
   assert.deepEqual(installation.opened, [{ workerId: 'w2', title: 'Build server: 1' }, { workerId: 'w3', title: 'Tower: 1' }]);
   assert.deepEqual(await newTerminal(installation.context(), { worker: 'gone' }), { ok: false, retriable: false, field: 'worker', message: 'That worker is no longer part of this installation.' });
+});
+
+test('a terminal is listed by the name a person gave it, here or at its tab, whoever opened it, in place of the one it was started under and of its program, and its tab opens on that name', async () => {
+  const installation = new FakeInstallation();
+  installation.worker('w1', 'Laptop');
+  const context = installation.context();
+  assert.equal(namesTerminals(context), true);
+  await start(installation, 'w1');
+  installation.openElsewhere('w1', { id: 'agent-1', title: '', command: '/usr/bin/make', cwd: '/src', openedAt: '2026-01-01T00:00:09.000Z', exited: false, exitCode: null });
+  const watching = watched(installation);
+  await settled();
+  const titles = (): string[] => watching.latest().flatMap((group) => group.rows.map((row) => row.title));
+  assert.deepEqual(titles(), ['Laptop: 1', 'make']);
+  assert.ok((await renameTerminal(context, 'w1', 'term-1', 'Build')).ok);
+  assert.ok((await renameTerminal(context, 'w1', 'agent-1', 'Release')).ok);
+  await settled();
+  assert.deepEqual(titles(), ['Build', 'Release']);
+  assert.deepEqual([...installation.tabs!], [['term-1', 'Build']]);
+  installation.tabs!.clear();
+  const row = watching.latest()[0]!.rows[1]!;
+  assert.ok((await showTerminal(context, 'w1', row)).ok);
+  assert.deepEqual(installation.opened.at(-1), { workerId: 'w1', terminalId: 'agent-1', title: 'Release' });
+  watching.stop();
+});
+
+test('a terminal named anew keeps its number, so the next one started takes another, and a number whose name a person gave to a terminal is passed over', async () => {
+  const installation = new FakeInstallation();
+  installation.worker('w1', 'Laptop');
+  const context = installation.context();
+  await start(installation, 'w1');
+  await renameTerminal(context, 'w1', 'term-1', 'Laptop: 3');
+  await start(installation, 'w1');
+  await start(installation, 'w1');
+  assert.deepEqual(installation.opened.map((request) => request.title), ['Laptop: 1', 'Laptop: 2', 'Laptop: 4']);
+  assert.deepEqual((await groups(installation))[0]!.rows.map((row) => row.title), ['Laptop: 3', 'Laptop: 2', 'Laptop: 4']);
+  await endTerminal(context, 'w1', 'term-1');
+  await start(installation, 'w1');
+  assert.equal(installation.opened.at(-1)!.title, 'Laptop: 1', 'its number is free once it is ended');
+});
+
+test('on a Frontier older than terminals that are named, the list keeps the names it started them under', async () => {
+  const installation = new FakeInstallation();
+  installation.older = true;
+  installation.worker('w1', 'Laptop');
+  assert.equal(namesTerminals(installation.context()), false);
+  await start(installation, 'w1');
+  for (const terminal of installation.workers[0]!.terminals) delete (terminal as { title?: string }).title;
+  await start(installation, 'w1');
+  assert.deepEqual((await groups(installation))[0]!.rows.map((row) => row.title), ['Laptop: 1', 'Laptop: 2']);
 });
 
 test('the lowest free number is taken, among the terminals started for the same place', () => {

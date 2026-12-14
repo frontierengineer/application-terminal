@@ -35,6 +35,7 @@ export const paths = {
   close: 'M6 6l12 12M18 6 6 18',
   terminal: 'M3 5h18v14H3zM7 10l2.5 2L7 14M12 15h5',
   folder: 'M3 6h6l2 2h10v11H3z',
+  pencil: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
 } as const;
 
 export function icon(name: keyof typeof paths): SVGSVGElement {

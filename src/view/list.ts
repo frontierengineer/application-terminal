@@ -1,14 +1,14 @@
 import type { Failure, PanelContext, PanelMountAnswer, Result, Unavailable } from '../../../application';
-import { type Group, type Row, type SlotView, type WorkspaceView, endTerminal, showTerminal, startInSlot, startTerminal, watchTerminals } from '../terminals.ts';
+import { type Group, type Row, type SlotView, type WorkspaceView, endTerminal, longestTitle, namesTerminals, renameTerminal, showTerminal, startInSlot, startTerminal, watchTerminals } from '../terminals.ts';
 import { failedToast, sentence, text } from '../text.ts';
 import { ds, h, icon, style } from './dom.ts';
 import { css } from './styles.ts';
 
 // The Terminals panel: every worker by name, a plus on each that starts a terminal in its home and opens it as a
 // tab, and under each worker every terminal open on it, whoever opened it, each pressed to bring its tab forward
-// and ended by its cross; then the worker's workspaces with their slots, each slot pressed to open a terminal in
-// its directory without holding it. The list follows each worker's terminals as the worker sends them, and the
-// workspaces as they change.
+// and ended by its cross, and named in its row by its pencil, a double click on its name or F2; then the worker's
+// workspaces with their slots, each slot pressed to open a terminal in its directory without holding it. The list
+// follows each worker's terminals as the worker sends them, and the workspaces as they change.
 export function mountTerminals(context: PanelContext): PanelMountAnswer {
   const t = (token: string, values: Record<string, string | number> = {}): string => text(context, token, values);
   const list = h('ul', { class: 'workers', 'aria-label': t('list.label') });
@@ -24,6 +24,9 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
   document.body.append(root);
 
   let drawn = '';
+  let latest: Group[] = [];
+  // The terminal being named, '' for none. The list is not drawn again over its field until the name is left.
+  let naming = '';
 
   // An older Frontier gives no toasts, and the act finishes there all the same.
   const failed = (undone: string, why: Failure | Unavailable): void => void context.toasts?.show(failedToast(t, undone, why));
@@ -45,14 +48,65 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
     if (kept?.left === 'tab') void context.toasts?.show({ text: t('end.tab_kept', { title: row.title, reason: sentence(kept.why.message) }), tone: 'warning', priority: 'normal' });
   };
 
+  const renames = namesTerminals(context);
+
+  // The name is shown as soon as it is left, and as it was again where its worker did not take it.
+  const rename = async (group: Group, row: Row, title: string): Promise<void> => {
+    latest = latest.map((each) => (each.workerId !== group.workerId ? each : { ...each, rows: each.rows.map((other) => (other.id === row.id ? { ...other, title } : other)) }));
+    draw();
+    const answer = await renameTerminal(context, group.workerId, row.id, title);
+    if (answer.ok) return;
+    failed(t('list.not_renamed', { title: row.title }), answer);
+    await watching.again();
+  };
+
+  const name = (group: Group, row: Row): void => {
+    const at = list.querySelector<HTMLElement>(`[data-terminal="${CSS.escape(row.id)}"]`);
+    if (!renames || naming !== '' || at === null) return;
+    naming = row.id;
+    const label = t('list.name', { title: row.title });
+    const field = h('input', { type: 'text', class: 'name', 'data-size': 'small', maxlength: String(longestTitle), value: row.title, 'aria-label': label, 'data-info-title': label, 'data-info': t('info.name') });
+    const leave = (keep: boolean, byKey: boolean): void => {
+      if (naming !== row.id) return;
+      naming = '';
+      const title = field.value.trim();
+      if (keep && title !== '' && title !== row.title) void rename(group, row, title);
+      drawn = '';
+      draw();
+      if (byKey) list.querySelector<HTMLElement>(`[data-terminal="${CSS.escape(row.id)}"] .entry`)?.focus();
+    };
+    field.addEventListener('keydown', (event) => {
+      if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      leave(event.key === 'Enter', true);
+    });
+    field.addEventListener('blur', () => leave(true, false));
+    at.replaceChildren(h('div', { class: 'naming' }, icon('terminal'), field));
+    field.focus();
+    field.select();
+  };
+
   const rowOf = (group: Group, row: Row): HTMLElement => {
     const meta = row.exited ? (row.exitCode === null ? t('list.exited') : t('list.exited_code', { code: row.exitCode })) : '';
-    return h('li', { class: 'entry-row', 'data-exited': String(row.exited), 'data-terminal': row.id },
-      h('button', { type: 'button', class: 'entry', 'data-info-title': row.title, 'data-info': row.cwd === '' ? t('info.entry') : t('info.entry_in', { cwd: row.cwd }), onclick: () => void act(t('list.not_opened', { title: row.title }), () => showTerminal(context, group.workerId, row)) },
+    const opens = row.cwd === '' ? t('info.entry') : t('info.entry_in', { cwd: row.cwd });
+    // The second press of a double click names the terminal, and opens nothing again.
+    const press = (event: Event): void => {
+      if ((event as MouseEvent).detail > 1) return;
+      void act(t('list.not_opened', { title: row.title }), () => showTerminal(context, group.workerId, row));
+    };
+    const keyed = (event: Event): void => {
+      if ((event as KeyboardEvent).key !== 'F2' || !renames) return;
+      event.preventDefault();
+      name(group, row);
+    };
+    return h('li', { class: 'entry-row', 'data-exited': String(row.exited), 'data-terminal': row.id, onkeydown: keyed },
+      h('button', { type: 'button', class: 'entry', 'data-info-title': row.title, 'data-info': renames ? `${opens} ${t('info.entry_named')}` : opens, onclick: press },
         icon('terminal'),
-        h('span', { class: 'entry-title' }, row.title),
+        h('span', { class: 'entry-title', ondblclick: () => name(group, row) }, row.title),
         meta !== '' && h('span', { class: 'entry-meta' }, meta),
       ),
+      renames && h('button', { type: 'button', class: 'rename', 'data-variant': 'ghost', 'data-size': 'small', title: t('list.rename', { title: row.title }), 'aria-label': t('list.rename', { title: row.title }), 'data-info-title': t('list.rename', { title: row.title }), 'data-info': t('info.rename'), onclick: () => name(group, row) }, icon('pencil')),
       h('button', { type: 'button', class: 'end', 'data-variant': 'ghost', 'data-size': 'small', title: t('list.end', { title: row.title }), 'aria-label': t('list.end', { title: row.title }), 'data-info-title': t('list.end', { title: row.title }), 'data-info': t(row.exited ? 'info.end_exited' : 'info.end'), onclick: () => void end(group, row) }, icon('close')),
     );
   };
@@ -114,20 +168,22 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
     );
   };
 
-  const draw = (groups: Group[]): void => {
-    const next = JSON.stringify(groups);
-    if (next === drawn) return;
+  const draw = (): void => {
+    const next = JSON.stringify(latest);
+    if (naming !== '' || next === drawn) return;
     drawn = next;
-    if (groups.length === 0) {
+    if (latest.length === 0) {
       list.replaceChildren(h('li', {}, ds('frontier-empty', {}, icon('terminal'), h('h2', {}, t('list.empty_heading')), h('p', {}, t('list.empty')))));
       return;
     }
-    list.replaceChildren(...groups.map(groupOf));
+    list.replaceChildren(...latest.map(groupOf));
   };
 
   const watching = watchTerminals(context, (groups) => {
     problem.textContent = groups.ok ? '' : groups.message;
-    if (groups.ok) draw(groups.value);
+    if (!groups.ok) return;
+    latest = groups.value;
+    draw();
   });
   const focused = context.lifecycle.onFocus(() => void watching.again());
   context.lifecycle.onUnmount(() => {

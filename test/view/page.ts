@@ -23,8 +23,8 @@ Object.assign(window, {
   mountView: () => {
     const installation = new FakeInstallation();
     installation.worker('w1', 'Laptop').terminals.push(
-      { id: 't1', command: '/bin/zsh', cwd: '/home/me', openedAt: '2026-01-01T00:00:01.000Z', exited: false, exitCode: null },
-      { id: 't2', command: '/usr/bin/htop', cwd: '/home/me', openedAt: '2026-01-01T00:00:02.000Z', exited: true, exitCode: 0 },
+      { id: 't1', title: '', command: '/bin/zsh', cwd: '/home/me', openedAt: '2026-01-01T00:00:01.000Z', exited: false, exitCode: null },
+      { id: 't2', title: '', command: '/usr/bin/htop', cwd: '/home/me', openedAt: '2026-01-01T00:00:02.000Z', exited: true, exitCode: 0 },
     );
     const frontier = installation.workspace('w1', 'ws-1', 'frontier', ['/src/frontier/.worktrees/wt-1', '/src/frontier/.worktrees/wt-2', '/src/frontier/.worktrees/wt-3']);
     frontier.slots[1] = { ...frontier.slots[1]!, sessionId: 'session-7', display: [{ label: 'Branch', value: 'fix-login' }, { label: 'Commit', value: '1a2b3c4' }] };
@@ -38,4 +38,11 @@ Object.assign(window, {
     Object.assign(window, { installation });
   },
   mountEmpty: () => mounted(new FakeInstallation()),
+  mountOlder: () => {
+    const installation = new FakeInstallation();
+    installation.older = true;
+    installation.worker('w1', 'Laptop').terminals.push({ id: 't1', title: '', command: '/bin/zsh', cwd: '/home/me', openedAt: '2026-01-01T00:00:01.000Z', exited: false, exitCode: null });
+    mounted(installation);
+    Object.assign(window, { installation });
+  },
 });

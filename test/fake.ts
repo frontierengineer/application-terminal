@@ -18,11 +18,16 @@ export class FakeInstallation {
   front = '';
   opened: OpenTerminalRequest[] = [];
   ended: string[] = [];
+  renamed: string[][] = [];
   closed: string[] = [];
   // What closing a tab answers in place of closing it; null closes it.
   closing: { ok: false; retriable?: boolean; unavailable?: true; message: string } | null = null;
   // What ending a terminal, and listing the workers, answers in place of doing so; null does so.
   ending: Failure | Unavailable | null = null;
+  // What naming a terminal answers in place of doing so; null does so.
+  naming: Failure | Unavailable | null = null;
+  // Whether this is a Frontier older than terminals that are named.
+  older = false;
   workersListing: Failure | null = null;
   minted = 0;
   workspaces: FakeWorkspace[] = [];
@@ -167,13 +172,24 @@ export class FakeInstallation {
           if (terminalId === '') {
             this.minted += 1;
             terminalId = `term-${this.minted}`;
-            worker.terminals.push({ id: terminalId, command: '/bin/zsh', cwd: request.cwd ?? '/home/me', openedAt: `2026-01-01T00:00:0${this.minted}.000Z`, exited: false, exitCode: null });
+            worker.terminals.push({ id: terminalId, title: '', command: '/bin/zsh', cwd: request.cwd ?? '/home/me', openedAt: `2026-01-01T00:00:0${this.minted}.000Z`, exited: false, exitCode: null });
             this.announce(worker.id);
           }
           const created = !this.tabs.has(terminalId);
           if (created || request.title) this.tabs.set(terminalId, request.title || this.tabs.get(terminalId) || 'Terminal');
           this.front = terminalId;
           return ok({ instanceId: `tab-${terminalId}`, targetId: 'target-1', created, terminalId });
+        },
+        // The worker keeps the name, sends its list again, and a tab on the terminal says it.
+        setTitle: this.older ? undefined : async (workerId: string, terminalId: string, title: string) => {
+          this.renamed.push([workerId, terminalId, title]);
+          if (this.naming !== null) return this.naming;
+          const terminal = this.workers.find((each) => each.id === workerId)?.terminals.find((each) => each.id === terminalId);
+          if (terminal === undefined) return { ok: false, retriable: false, message: `No terminal ${terminalId} is open here.` };
+          terminal.title = title;
+          if (this.tabs?.has(terminalId)) this.tabs.set(terminalId, title);
+          this.announce(workerId);
+          return ok(undefined);
         },
         end: async (workerId: string, terminalId: string) => {
           if (this.ending !== null) return this.ending;

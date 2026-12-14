@@ -4,11 +4,13 @@ import { failure, text } from './text.ts';
 // What Terminals remembers of a terminal it started: the name its tab was given and the number in it, and the
 // place it was started for: absent for the worker's home, else the name its slot's terminals share. The names of
 // one worker's terminals are one value in the store, so every surface lists the same terminals by the same names.
+// A name a person gives is not kept here: its worker keeps it, and it is what the list and the tab both say. The
+// number stays the terminal's all the while, so no other is started under the name it would go back to.
 export interface Named { title: string; number: number; place?: string }
 export type Names = Record<string, Named>;
 
-// One terminal as the list shows it: by the name Terminals gave it, or by its program where something else opened
-// it, with the directory it started in.
+// One terminal as the list shows it: by the name a person gave it, else the one Terminals started it under, else
+// its program, with the directory it started in.
 export interface Row { id: string; title: string; cwd: string; exited: boolean; exitCode: number | null }
 
 // One slot of a workspace as the list shows it: what it is called, its directory, what its provisioner shows of
@@ -44,11 +46,12 @@ async function writeNames(context: SurfaceContext, workerId: string, names: Name
 }
 
 // The lowest number no terminal of the worker started for the same place has, so the names stay short as
-// terminals come and go. The place '' is the worker's home.
-export function nextNumber(names: Names, place = ''): number {
+// terminals come and go. The place '' is the worker's home. A number is passed over too where `said` finds its
+// name on a terminal already, as one a person gave.
+export function nextNumber(names: Names, place = '', said: (number: number) => boolean = () => false): number {
   const taken = new Set(Object.values(names).filter((named) => (named.place ?? '') === place).map((named) => named.number));
   let number = 1;
-  while (taken.has(number)) number += 1;
+  while (taken.has(number) || said(number)) number += 1;
   return number;
 }
 
@@ -56,7 +59,7 @@ export function nextNumber(names: Names, place = ''): number {
 export function rowsOf(context: SurfaceContext, listed: readonly ListedTerminal[], names: Names): Row[] {
   return listed.map((terminal) => {
     const program = terminal.command.slice(terminal.command.lastIndexOf('/') + 1);
-    const title = names[terminal.id]?.title ?? (program === '' ? text(context, 'terminal.shell') : program);
+    const title = terminal.title || names[terminal.id]?.title || program || text(context, 'terminal.shell');
     return { id: terminal.id, title, cwd: terminal.cwd, exited: terminal.exited, exitCode: terminal.exitCode };
   });
 }
@@ -228,7 +231,7 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
   };
 }
 
-const longestTitle = 120;
+export const longestTitle = 120;
 const numberRoom = 10;
 
 function placeOf(name: string): string {
@@ -237,8 +240,11 @@ function placeOf(name: string): string {
 }
 
 async function startNamed(context: SurfaceContext, workerId: string, name: string, place: string, cwd: string): Promise<Result<OpenedTerminal>> {
-  const number = nextNumber(await readNames(context, workerId), place);
-  const title = text(context, 'terminal.title', { place: placeOf(name), number });
+  const titled = (number: number): string => text(context, 'terminal.title', { place: placeOf(name), number });
+  const listed = await context.terminals.list(workerId);
+  const given = new Set(listed.ok ? listed.value.map((terminal) => terminal.title) : []);
+  const number = nextNumber(await readNames(context, workerId), place, (each) => given.has(titled(each)));
+  const title = titled(number);
   const opened = await context.terminals.open(cwd === '' ? { workerId, title } : { workerId, title, cwd });
   if (!opened.ok) return opened;
   const named: Named = place === '' ? { title, number } : { title, number, place };
@@ -264,6 +270,17 @@ export function startInSlot(context: SurfaceContext, workerId: string, slot: Slo
 // Brings the terminal's tab forward, or opens one on it again where its tab was closed.
 export function showTerminal(context: SurfaceContext, workerId: string, row: Row): Promise<Result<OpenedTerminal>> {
   return context.terminals.open({ workerId, terminalId: row.id, title: row.title });
+}
+
+// Whether this Frontier names a terminal: one older than `setTitle` does not, and the list offers no name there.
+export function namesTerminals(context: SurfaceContext): boolean {
+  return typeof context.terminals.setTitle === 'function';
+}
+
+// Names the terminal, whoever opened it. Its worker keeps the name and sends the list again with it, so every
+// surface's list and every tab on the terminal says it.
+export function renameTerminal(context: SurfaceContext, workerId: string, terminalId: string, title: string): Promise<Result> {
+  return context.terminals.setTitle(workerId, terminalId, title);
 }
 
 // Ends the terminal's shell, forgets its name and closes its tab. One its worker no longer has is forgotten, and

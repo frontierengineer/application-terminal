@@ -11,11 +11,18 @@ whether it is connected, and a plus on each that starts a terminal in its home. 
 terminal opens as a tab in a target of the same deck, keyed by the terminal's
 id and titled `<worker>: <n>`, where n is the lowest number free on that
 Worker. Under each Worker the panel lists every terminal open on it, once,
-whoever opened it: one Terminals started by its name, any other by its
-program. The list follows each Worker's terminals with
+whoever opened it: by the name a person gave it, else the name Terminals
+started it under, else its program. The list follows each Worker's terminals with
 `context.terminals.watch`, so one opening, exiting or ending anywhere shows at
 once. A listed terminal pressed brings its tab forward, or opens a tab on it
 again where its tab was closed.
+
+A terminal is renamed in its row, by its pencil, a double click on its name or
+F2, or at its own tab. Enter or leaving the name keeps it; Escape, or an empty
+one, leaves it as it was. The name is its Worker's
+(`context.terminals.setTitle`), whoever opened the terminal, so the list and
+the tab say the same on every Surface, for as long as the terminal is listed.
+On a Frontier older than that the list offers no name.
 
 Under each Worker the panel also lists that Worker's **Workspaces** by name,
 each with its Slots in its provisioner's order, followed live with
@@ -46,10 +53,12 @@ The **Terminals** deck preset places the list beside a multi target named
 Terminals. The **New terminal** action starts one on the Worker chosen, or on
 the first connected Worker.
 
-The names of the terminals are kept in the Application's store, one document
-per Worker under `terminals/<worker id>`, so every Surface lists the same
-terminals; each name keeps the place it was opened for, the Worker's home or a
-Slot's, so each place numbers its terminals from 1. A terminal its Worker no
+The names Terminals starts terminals under are kept in the Application's store,
+one document per Worker under `terminals/<worker id>`, so every Surface lists
+the same terminals; each name keeps the place it was opened for, the Worker's
+home or a Slot's, so each place numbers its terminals from 1. One renamed keeps
+its number until it ends, and a number is passed over where a person gave its
+name to another terminal. A terminal its Worker no
 longer has is forgotten.
 
 ## Working on it

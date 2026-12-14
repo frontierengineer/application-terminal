@@ -12,14 +12,14 @@ const esbuildEntry = join(frontier, 'node_modules', 'esbuild', 'lib', 'main.js')
 const undescribedEntry = join(frontier, 'scripts', 'tools', 'ui', 'undescribed.ts');
 const available = existsSync(playwrightEntry) && existsSync(esbuildEntry);
 
-type Locator = { waitFor(options?: Record<string, unknown>): Promise<void>; focus(): Promise<void> };
+type Locator = { waitFor(options?: Record<string, unknown>): Promise<void>; focus(): Promise<void>; click(): Promise<void>; dblclick(): Promise<void>; hover(): Promise<void> };
 type Page = {
   setContent(html: string): Promise<void>;
   addScriptTag(options: { content: string }): Promise<unknown>;
   evaluate<T>(code: string): Promise<T>;
   locator(selector: string, options?: Record<string, unknown>): Locator;
   screenshot(options: { path: string }): Promise<unknown>;
-  keyboard: { press(key: string): Promise<void> };
+  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   waitForFunction(code: string): Promise<unknown>;
 };
 
@@ -147,6 +147,67 @@ test('what did not come of an act is said in a toast by what was pressed, stayin
   await press(page, '[data-terminal="t1"] .entry');
   await page.waitForFunction("window.installation.front === 't1'");
   assert.deepEqual(await page.evaluate('window.toasts'), [], 'a tab that opened says so itself');
+});
+
+const naming = `(() => {
+  const field = document.activeElement;
+  return field instanceof HTMLInputElement ? [field.closest('[data-terminal]').dataset.terminal, field.value, field.value.slice(field.selectionStart, field.selectionEnd)] : null;
+})()`;
+const called = (terminalId: string): string => `(document.querySelector('[data-terminal="${terminalId}"] .entry-title')?.textContent ?? '')`;
+
+test('a terminal is named in its row, by its pencil, a double click on its name or F2: Enter or leaving it keeps the name, Escape or an empty one leaves it as it was, and every control says what it does meanwhile', { skip }, async () => {
+  const page = await open('dark', 'window.mountView()');
+  await page.locator('[data-terminal="t2"]').waitFor();
+  await page.locator('[data-terminal="t1"] .entry').hover();
+  if (shots) await page.screenshot({ path: join(shots, 'terminals-row-dark.png') });
+  await page.locator('[data-terminal="t1"] .rename').click();
+  assert.deepEqual(await page.evaluate(naming), ['t1', 'zsh', 'zsh'], 'the name it has is selected');
+  assert.deepEqual(await page.evaluate<string[]>(undescribed), []);
+  if (shots) await page.screenshot({ path: join(shots, 'terminals-naming-dark.png') });
+  await page.keyboard.type('Build');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(called('t1')), 'Build', 'shown as soon as it is kept');
+  assert.deepEqual(await page.evaluate('window.installation.renamed'), [['w1', 't1', 'Build']]);
+  assert.equal(await page.evaluate(`document.activeElement.closest('[data-terminal]')?.dataset.terminal`), 't1', 'the focus is back on its row');
+
+  await page.keyboard.press('F2');
+  assert.deepEqual(await page.evaluate(naming), ['t1', 'Build', 'Build']);
+  await page.keyboard.type('Other');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(called('t1')), 'Build');
+  await page.keyboard.press('F2');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(called('t1')), 'Build');
+  assert.equal(await page.evaluate('window.installation.renamed.length'), 1, 'a name left as it was is asked of nobody');
+
+  await page.evaluate('window.installation.opened.length = 0');
+  await page.locator('[data-terminal="t2"] .entry-title').dblclick();
+  assert.deepEqual(await page.evaluate(naming), ['t2', 'htop', 'htop']);
+  assert.equal(await page.evaluate('window.installation.opened.length'), 1, 'its tab is opened once, by the first press');
+  await page.keyboard.type('Mon');
+  await page.evaluate(`window.installation.openElsewhere('w1', { id: 't9', title: 'Agent', command: '/bin/sh', cwd: '/', openedAt: '2026-01-01T00:00:03.000Z', exited: false, exitCode: null })`);
+  await page.keyboard.type('itor');
+  assert.deepEqual(await page.evaluate(naming), ['t2', 'Monitor', ''], 'a list that changes meanwhile waits for the name');
+  await page.locator('[data-worker="w1"] h2').click();
+  await page.waitForFunction(`${called('t2')} === 'Monitor' && ${called('t9')} === 'Agent'`);
+  assert.deepEqual(await page.evaluate('window.installation.renamed.at(-1)'), ['w1', 't2', 'Monitor']);
+  assert.deepEqual(await page.evaluate('window.toasts'), []);
+
+  await page.evaluate("window.installation.naming = { ok: false, unavailable: true, message: 'the worker cannot be reached' }");
+  await page.locator('[data-terminal="t1"] .rename').click();
+  await page.keyboard.type('Lost');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await toasted(page), [{ text: 'Build was not renamed. The worker cannot be reached.', tone: 'danger' }]);
+  await page.waitForFunction(`${called('t1')} === 'Build'`);
+});
+
+test('on a Frontier older than terminals that are named, a row offers no name and its double click opens its tab alone', { skip }, async () => {
+  const page = await open('light', 'window.mountOlder()');
+  await page.locator('[data-terminal="t1"] .entry-title').dblclick();
+  await page.keyboard.press('F2');
+  assert.deepEqual([await page.evaluate(naming), await page.evaluate(`document.querySelectorAll('.rename').length`)], [null, 0]);
+  assert.equal(await page.evaluate('window.installation.opened.length'), 1);
 });
 
 test('a list of workers that could not be read is said in the list while it is so, and in no toast', { skip }, async () => {
