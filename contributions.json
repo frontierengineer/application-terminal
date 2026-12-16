@@ -33,6 +33,7 @@
       {
         "id": "terminals",
         "title": "Terminals",
+        "icon": "terminal",
         "description": "The workers and their terminals beside the ones you have open: each terminal is a tab of the Terminals target, to drag, split and tile.",
         "layout": { "split": "across", "children": [{ "stack": ["terminals"] }, { "target": "Terminals", "mode": "multi" }], "shares": [1, 3.4] }
       }
