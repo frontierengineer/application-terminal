@@ -29,14 +29,14 @@ body { overflow: hidden; background: var(--frontier-color-surface-sunken); }
 @media (hover: none) { .entry-row :is(.rename, .end) { opacity: 1; } }
 .entry-row .naming { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--frontier-space-2); align-items: center; padding: 2px var(--frontier-space-1) 2px var(--frontier-space-3); }
 .entry-row .name { inline-size: 100%; min-inline-size: 0; }
-.workspaces { display: grid; gap: var(--frontier-space-2); margin-block-start: var(--frontier-space-1); }
-.workspace { display: grid; gap: var(--frontier-space-1); }
-.workspace h3 { margin: 0; padding-inline: var(--frontier-space-3); font-family: inherit; letter-spacing: normal; font-size: var(--frontier-font-size-small); font-weight: 600; color: var(--frontier-color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.projects { display: grid; gap: var(--frontier-space-2); margin-block-start: var(--frontier-space-1); }
+.project { display: grid; gap: var(--frontier-space-1); }
+.project h3 { margin: 0; padding-inline: var(--frontier-space-3); font-family: inherit; letter-spacing: normal; font-size: var(--frontier-font-size-small); font-weight: 600; color: var(--frontier-color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry-meta[data-tone="danger"] { color: var(--frontier-color-danger); }
 .entry-row button.entry:disabled { cursor: default; }
-.entry-row.slot:has(button:disabled):hover { background: transparent; }
-.entry-row.slot[data-gone="true"] .entry-title { color: var(--frontier-color-text-muted); }
+.entry-row.workspace:has(button:disabled):hover { background: transparent; }
+.entry-row.workspace[data-unavailable="true"] .entry-title { color: var(--frontier-color-text-muted); }
 .none { margin: 0; padding: var(--frontier-space-1) var(--frontier-space-3); color: var(--frontier-color-text-muted); font-size: var(--frontier-font-size-small); }
 .problem { margin: 0; padding: var(--frontier-space-2) var(--frontier-space-3); font-size: var(--frontier-font-size-small); }
 .problem:empty { display: none; }

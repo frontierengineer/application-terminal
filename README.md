@@ -24,20 +24,18 @@ one, leaves it as it was. The name is its Worker's
 the tab say the same on every Surface, for as long as the terminal is listed.
 On a Frontier older than that the list offers no name.
 
-Under each Worker the panel also lists that Worker's **Workspaces** by name,
-each with its Slots in its provisioner's order, followed live with
-`context.workspaces.onChanged`. A Slot is called by the last part of its
-directory (or `Slot <n>` where its provisioner keeps none), and says which
-Session holds it, or that it is free, with what its provisioner shows of it,
-such as its branch. Pressing a Slot opens a terminal in that Slot's directory,
-titled `<workspace> <slot>: <n>`, or `<workspace>: <n>` where every Slot of the
-Workspace shares one directory, n being the lowest number free among the
-terminals opened there. The terminal never holds the Slot: a Session can take
-it, or keep it, all the while. A Slot no Session can work in, such as one whose
-directory is gone from its Worker, is listed as unavailable with the reason,
-and opens nothing; so does a Slot with no directory, and any Slot while its
-Worker is offline. A Workspace with no limit on its Slots has one for each
-Session in it, so it lists none while no Session works there.
+Under each Worker the panel also lists that Worker's **Projects** by name, each
+with its Workspaces in the Project's order, followed live with
+`context.projects.onChanged`: its own checkout first, called Checkout, then its
+worktrees, each called by its branch, and each saying how many Sessions work
+in it. Pressing a Workspace opens a terminal in its directory, titled
+`<project>: <n>` for the checkout or `<project> <branch>: <n>` for a worktree,
+n being the lowest number free among the terminals opened there. The terminal
+changes nothing of the Workspace or the Sessions working in it. A Workspace that
+cannot be worked in now, as one being made or removed, or any Workspace of a
+Project whose directory is gone from its Worker, is listed as unavailable with
+the reason, and opens nothing; so does any Workspace while its Worker is
+offline.
 
 The tabs are Frontier's own Terminal, which the panel opens with
 `context.terminals.open`; Terminals draws no terminal itself. In a multi
@@ -56,7 +54,7 @@ the first connected Worker.
 The names Terminals starts terminals under are kept in the Application's store,
 one document per Worker under `terminals/<worker id>`, so every Surface lists
 the same terminals; each name keeps the place it was opened for, the Worker's
-home or a Slot's, so each place numbers its terminals from 1. One renamed keeps
+home or a Workspace's, so each place numbers its terminals from 1. One renamed keeps
 its number until it ends, and a number is passed over where a person gave its
 name to another terminal. A terminal its Worker no
 longer has is forgotten.

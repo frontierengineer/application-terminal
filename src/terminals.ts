@@ -1,8 +1,8 @@
-import type { Failure, ListedTerminal, OpenedTerminal, Result, Subscription, SurfaceContext, Unavailable, Worker, Workspace } from '../../application';
+import type { Failure, ListedTerminal, OpenedTerminal, Project, Result, Subscription, SurfaceContext, Unavailable, Worker } from '../../application';
 import { failure, text } from './text.ts';
 
 // What Terminals remembers of a terminal it started: the name its tab was given and the number in it, and the
-// place it was started for: absent for the worker's home, else the name its slot's terminals share. The names of
+// place it was started for: absent for the worker's home, else the name its workspace's terminals share. The names of
 // one worker's terminals are one value in the store, so every surface lists the same terminals by the same names.
 // A name a person gives is not kept here: its worker keeps it, and it is what the list and the tab both say. The
 // number stays the terminal's all the while, so no other is started under the name it would go back to.
@@ -13,18 +13,18 @@ export type Names = Record<string, Named>;
 // its program, with the directory it started in.
 export interface Row { id: string; title: string; cwd: string; exited: boolean; exitCode: number | null }
 
-// One slot of a workspace as the list shows it: what it is called, its directory, what its provisioner shows of
-// it, the session holding it, and why no session can work in it, '' while one can. `place` is what the terminals
-// opened in it are named by.
-export interface SlotDisplay { label: string; value: string }
-export interface SlotView { id: string; label: string; directory: string; display: SlotDisplay[]; sessionId: string | null; gone: string; place: string }
+// One workspace of a project as the list shows it: its own checkout, or a worktree called by its branch; its
+// directory; how many sessions work in it; and why it cannot be worked in now, '' while it can. `place` is what the
+// terminals opened in it are named by.
+export interface WorkspaceView { id: string; kind: 'checkout' | 'worktree'; label: string; branch: string | null; directory: string; sessions: number; problem: string; place: string }
 
-// One workspace of the worker as the list shows it, with its slots in its provisioner's order.
-export interface WorkspaceView { id: string; name: string; unlimited: boolean; problem: string; slots: SlotView[] }
+// One project of the worker as the list shows it, with its checkout first and then its worktrees, oldest first, and
+// why it cannot be worked in now, '' while it can.
+export interface ProjectView { id: string; name: string; directory: string; problem: string; workspaces: WorkspaceView[] }
 
 // One worker as the list shows it: its terminals oldest first, or why they could not be listed; and its
-// workspaces by name, or why the workspaces could not be listed.
-export interface Group { workerId: string; title: string; connected: boolean; rows: Row[]; problem: string; workspaces: WorkspaceView[]; workspacesProblem: string }
+// projects by name, or why the projects could not be listed.
+export interface Group { workerId: string; title: string; connected: boolean; rows: Row[]; problem: string; projects: ProjectView[]; projectsProblem: string }
 
 export const namesKey = (workerId: string): string => `terminals/${workerId}`;
 
@@ -78,34 +78,33 @@ function lastSegment(directory: string): string {
   return segment === '' ? directory : segment;
 }
 
-// The worker's workspaces by name, each slot called by the last part of its directory, or by its place in the
-// workspace where it has none. Where every slot shares one directory, as in a workspace with no limit, its
-// terminals are named by the workspace alone.
-export function workspacesOf(context: SurfaceContext, workspaces: readonly Workspace[], workerId: string): WorkspaceView[] {
-  return workspaces
-    .filter((workspace) => workspace.workerId === workerId)
-    .map((workspace): WorkspaceView => {
-      const slots = workspace.slots();
-      const shared = new Set(slots.map((slot) => slot.directory)).size <= 1;
-      return {
-        id: workspace.id,
-        name: workspace.name,
-        unlimited: workspace.slotCount() === null,
-        problem: workspace.problem() ?? '',
-        slots: slots.map((slot, index): SlotView => {
-          const label = slot.directory === '' ? text(context, 'slot.numbered', { number: index + 1 }) : lastSegment(slot.directory);
-          return {
-            id: slot.id,
-            label,
-            directory: slot.directory,
-            display: slot.display.map((entry) => ({ label: entry.label, value: entry.value })),
-            sessionId: slot.sessionId,
-            gone: slot.goneReason ?? '',
-            place: shared ? workspace.name : text(context, 'slot.place', { workspace: workspace.name, slot: label }),
-          };
-        }),
-      };
-    })
+// The worker's projects by name, each with its workspaces in the project's order: its own checkout, whose terminals
+// are named by the project alone, then its worktrees, each called by its branch and its terminals named by the
+// project and the branch. A project that cannot be worked in, as one whose directory is gone, can be worked in in
+// none of its workspaces.
+export function projectsOf(context: SurfaceContext, projects: readonly Project[], workerId: string): ProjectView[] {
+  return projects
+    .filter((project) => project.workerId === workerId)
+    .map((project): ProjectView => ({
+      id: project.id,
+      name: project.name,
+      directory: project.directory,
+      problem: project.problem ?? '',
+      workspaces: project.workspaces.map((workspace): WorkspaceView => {
+        const checkout = workspace.kind === 'checkout';
+        const label = checkout ? text(context, 'workspace.checkout') : workspace.branch ?? lastSegment(workspace.directory);
+        return {
+          id: workspace.id,
+          kind: workspace.kind,
+          label,
+          branch: workspace.branch,
+          directory: workspace.directory,
+          sessions: workspace.sessionIds.length,
+          problem: project.problem ?? workspace.problem ?? '',
+          place: checkout ? project.name : text(context, 'workspace.place', { project: project.name, workspace: label }),
+        };
+      }),
+    }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -118,8 +117,8 @@ interface Watched { listed: readonly ListedTerminal[] | null; problem: string; s
 export function watchTerminals(context: SurfaceContext, shown: (groups: Result<Group[]>) => void): { ready: Promise<void>; again(): Promise<void>; stop(): void } {
   const watched = new Map<string, Watched>();
   let workers: readonly Worker[] = [];
-  let workspaces: readonly Workspace[] = [];
-  let workspacesProblem = '';
+  let projects: readonly Project[] = [];
+  let projectsProblem = '';
   let stopped = false;
   let shownLast = 0;
   let syncing: Promise<void> = Promise.resolve();
@@ -137,8 +136,8 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
         connected,
         rows: at?.listed ? rowsOf(context, at.listed, names) : [],
         problem: at?.problem ?? '',
-        workspaces: workspacesOf(context, workspaces, worker.id),
-        workspacesProblem,
+        projects: projectsOf(context, projects, worker.id),
+        projectsProblem,
       };
     }));
     if (!stopped && asked === shownLast) shown({ ok: true, value: groups });
@@ -174,17 +173,17 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
     }
   };
 
-  const readWorkspaces = async (): Promise<void> => {
-    const listed = await context.workspaces.list();
+  const readProjects = async (): Promise<void> => {
+    const listed = await context.projects.list();
     if (stopped) return;
     if (listed.ok) {
-      workspaces = listed.value;
-      workspacesProblem = '';
-    } else workspacesProblem = listed.message;
+      projects = listed.value;
+      projectsProblem = '';
+    } else projectsProblem = listed.message;
   };
 
   const sync = async (): Promise<void> => {
-    await readWorkspaces();
+    await readProjects();
     const listed = await context.workers.list();
     if (stopped) return;
     if (!listed.ok) {
@@ -207,16 +206,16 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
     return syncing;
   };
 
-  const workspacesChanged = (): void => {
+  const projectsChanged = (): void => {
     syncing = syncing.then(async () => {
-      await readWorkspaces();
+      await readProjects();
       if (!stopped) await show();
     });
   };
 
   const changes = [
     context.workers.onChanged(() => void again()),
-    context.workspaces.onChanged(workspacesChanged),
+    context.projects.onChanged(projectsChanged),
     context.store.watch('terminals/', () => void show()),
   ];
   return {
@@ -258,13 +257,12 @@ export function startTerminal(context: SurfaceContext, worker: Worker): Promise<
   return startNamed(context, worker.id, worker.title(), '', '');
 }
 
-// Starts a terminal in the slot's directory and opens it as a tab, named by the slot's place and the lowest
-// number free among the terminals started for it. The slot is not held: a session can take it all the while. A
-// slot no session can work in, or one with no directory, opens nothing and says why.
-export function startInSlot(context: SurfaceContext, workerId: string, slot: SlotView): Promise<Result<OpenedTerminal>> {
-  if (slot.gone !== '') return Promise.resolve(failure(text(context, 'slot.gone', { reason: slot.gone }), false));
-  if (slot.directory === '') return Promise.resolve(failure(text(context, 'slot.no_directory'), false));
-  return startNamed(context, workerId, slot.place, slot.place, slot.directory);
+// Starts a terminal in the workspace's directory and opens it as a tab, named by the workspace's place and the
+// lowest number free among the terminals started for it. The sessions working there go on as they were. A
+// workspace that cannot be worked in now, as one being made or whose directory is gone, opens nothing and says why.
+export function startInWorkspace(context: SurfaceContext, workerId: string, workspace: WorkspaceView): Promise<Result<OpenedTerminal>> {
+  if (workspace.problem !== '') return Promise.resolve(failure(text(context, 'workspace.unavailable', { reason: workspace.problem }), false));
+  return startNamed(context, workerId, workspace.place, workspace.place, workspace.directory);
 }
 
 // Brings the terminal's tab forward, or opens one on it again where its tab was closed.

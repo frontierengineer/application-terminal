@@ -3,8 +3,9 @@ import { registration } from '../../surface.ts';
 import { FakeInstallation } from '../fake.ts';
 
 // The Terminals list drawn in a browser on a fake installation: a connected worker with a running and an exited
-// terminal and a workspace whose slots are free, held and gone, a connected worker with none, and one offline with
-// a workspace whose slots are being made; or an installation with no worker at all. The installation is kept on
+// terminal and a project whose checkout has no session, one worktree has two and another is being removed, and a
+// project whose directory is gone; a connected worker with none; and one offline with a project; or an installation
+// with no worker at all. The installation is kept on
 // the window for a test to read and change, with each toast asked for.
 const toasts: ToastInput[] = [];
 
@@ -26,14 +27,13 @@ Object.assign(window, {
       { id: 't1', title: '', command: '/bin/zsh', cwd: '/home/me', openedAt: '2026-01-01T00:00:01.000Z', exited: false, exitCode: null },
       { id: 't2', title: '', command: '/usr/bin/htop', cwd: '/home/me', openedAt: '2026-01-01T00:00:02.000Z', exited: true, exitCode: 0 },
     );
-    const frontier = installation.workspace('w1', 'ws-1', 'frontier', ['/src/frontier/.worktrees/wt-1', '/src/frontier/.worktrees/wt-2', '/src/frontier/.worktrees/wt-3']);
-    frontier.slots[1] = { ...frontier.slots[1]!, sessionId: 'session-7', display: [{ label: 'Branch', value: 'fix-login' }, { label: 'Commit', value: '1a2b3c4' }] };
-    frontier.slots[0] = { ...frontier.slots[0]!, display: [{ label: 'Worktree', value: 'wt-1' }, { label: 'Branch', value: 'Free' }, { label: 'Commit', value: '857f56c' }] };
-    frontier.slots[2] = { ...frontier.slots[2]!, goneReason: 'Its directory is gone from the worker.' };
-    installation.workspace('w1', 'ws-2', 'notes', ['/home/me/notes'], null);
+    const frontier = installation.project('w1', 'p1', 'frontier', '/src/frontier', ['fix-login', 'tidy-up']);
+    frontier.workspaces[1]!.sessionIds = ['session-7', 'session-8'];
+    frontier.workspaces[2] = { ...frontier.workspaces[2]!, state: 'removing', problem: 'It is being removed.' };
+    installation.project('w1', 'p2', 'notes', '/home/me/notes').problem = 'Its directory is gone from Laptop.';
     installation.worker('w2', 'Studio');
     installation.worker('w3', 'Server', false);
-    installation.workspace('w3', 'ws-3', 'api', ['/srv/api']);
+    installation.project('w3', 'p3', 'api', '/srv/api');
     mounted(installation);
     Object.assign(window, { installation });
   },

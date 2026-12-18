@@ -1,12 +1,10 @@
-import type { ActionContext, Failure, ListedTerminal, OpenTerminalRequest, Result, SlotDisplayEntry, Unavailable, WorkspaceChange } from '../../application';
+import type { ActionContext, Failure, ListedTerminal, OpenTerminalRequest, Project, ProjectChange, ProjectWorkspace, Result, Unavailable } from '../../application';
 import translations from '../translations.json' with { type: 'json' };
 
 // An installation as Terminals sees it through its context: workers, the terminals open on each and who follows
-// them, the workspaces on each with their slots, the store, and a deck whose target takes Frontier's Terminal, or
+// them, the projects on each with their workspaces, the store, and a deck whose target takes Frontier's Terminal, or
 // has none.
 export interface FakeWorker { id: string; title: string; connected: boolean; reachable: boolean; terminals: ListedTerminal[] }
-export interface FakeSlot { id: string; directory: string; display: SlotDisplayEntry[]; sessionId: string | null; goneReason: string | null }
-export interface FakeWorkspace { id: string; name: string; workerId: string; slotCount: number | null; slots: FakeSlot[]; problem: string | null }
 
 type Heard = (terminals: Result<readonly ListedTerminal[]>) => void;
 
@@ -30,10 +28,10 @@ export class FakeInstallation {
   older = false;
   workersListing: Failure | null = null;
   minted = 0;
-  workspaces: FakeWorkspace[] = [];
-  // What listing the workspaces answers in place of listing them; null lists them.
-  workspacesListing: { ok: false; retriable: boolean; message: string } | null = null;
-  private workspaceHandlers = new Set<(change: WorkspaceChange) => void>();
+  projects: Project[] = [];
+  // What listing the projects answers in place of listing them; null lists them.
+  projectsListing: { ok: false; retriable: boolean; message: string } | null = null;
+  private projectHandlers = new Set<(change: ProjectChange) => void>();
   // Who follows each worker's terminals, and how many times a watch was asked of it.
   followers = new Map<string, Set<Heard>>();
   watches = new Map<string, number>();
@@ -46,21 +44,27 @@ export class FakeInstallation {
     return worker;
   }
 
-  // A workspace on the worker with a slot in each directory given, each free and working.
-  workspace(workerId: string, id: string, name: string, directories: string[], slotCount: number | null = directories.length): FakeWorkspace {
-    const slots = directories.map((directory, index) => ({ id: `${id}-slot-${index + 1}`, directory, display: [], sessionId: null, goneReason: null }));
-    const workspace = { id, name, workerId, slotCount, slots, problem: null };
-    this.workspaces.push(workspace);
-    return workspace;
+  // A project on the worker in the directory given: its own checkout, and a worktree on each branch given, under
+  // ~/.frontier/worktrees, each ready and with no session.
+  project(workerId: string, id: string, name: string, directory: string, branches: string[] = []): Project {
+    const workspace = (kind: ProjectWorkspace['kind'], at: string, branch: string | null, index: number): ProjectWorkspace =>
+      ({ id: `${id}-${index}`, kind, directory: at, branch, sessionIds: [], state: 'ready', problem: null, setupTerminalId: null, runTerminalId: null });
+    const project: Project = {
+      id, name, workerId, directory, base: 'main', setupCommands: [], teardownCommands: [], runCommands: [], sparsePaths: [], problem: null,
+      workspaces: [workspace('checkout', directory, null, 0), ...branches.map((branch, index) => workspace('worktree', `/home/me/.frontier/worktrees/${name}/${branch}`, branch, index + 1))],
+    };
+    this.projects.push(project);
+    return project;
   }
 
-  // A workspace set up, changed or removed, or a slot of it made, taken or freed, as the installation announces it.
-  workspaceChanged(id: string, kind: WorkspaceChange['kind'] = 'changed'): void {
-    for (const handler of [...this.workspaceHandlers]) handler({ id, kind });
+  // A project added, changed or removed, or a workspace of it made, joined, left or removed, as the installation
+  // announces it.
+  projectChanged(id: string, kind: ProjectChange['kind'] = 'changed'): void {
+    for (const handler of [...this.projectHandlers]) handler({ id, kind });
   }
 
-  workspaceFollowers(): number {
-    return this.workspaceHandlers.size;
+  projectFollowers(): number {
+    return this.projectHandlers.size;
   }
 
   // A terminal opened on the worker by someone else, as its Worker announces it.
@@ -119,22 +123,11 @@ export class FakeInstallation {
           return { unsubscribe: () => { this.workerHandlers.delete(handler); } };
         },
       },
-      workspaces: {
-        list: async () => {
-          if (this.workspacesListing !== null) return this.workspacesListing;
-          return ok(this.workspaces.map((workspace) => ({
-            id: workspace.id,
-            name: workspace.name,
-            workerId: workspace.workerId,
-            applicationId: 'github.com/frontierengineer/application-git-worktrees',
-            slotCount: () => workspace.slotCount,
-            slots: () => workspace.slots.map((slot) => ({ ...slot, display: slot.display.map((entry) => ({ ...entry })) })),
-            problem: () => workspace.problem,
-          })));
-        },
-        onChanged: (handler: (change: WorkspaceChange) => void) => {
-          this.workspaceHandlers.add(handler);
-          return { unsubscribe: () => { this.workspaceHandlers.delete(handler); } };
+      projects: {
+        list: async () => (this.projectsListing !== null ? this.projectsListing : ok(structuredClone(this.projects))),
+        onChanged: (handler: (change: ProjectChange) => void) => {
+          this.projectHandlers.add(handler);
+          return { unsubscribe: () => { this.projectHandlers.delete(handler); } };
         },
       },
       store: {

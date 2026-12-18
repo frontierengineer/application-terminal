@@ -58,12 +58,12 @@ async function open(mode: 'dark' | 'light', mount: string): Promise<Page> {
 const skip = available ? false : 'Playwright or esbuild is not in the Frontier checkout';
 
 for (const mode of ['dark', 'light'] as const) {
-  test(`every control of the list says what it does in data-info: each terminal, its end, each worker's new terminal and each slot (${mode})`, { skip }, async () => {
+  test(`every control of the list says what it does in data-info: each terminal, its end, each worker's new terminal and each workspace (${mode})`, { skip }, async () => {
     const page = await open(mode, 'window.mountView()');
     await page.locator('[data-terminal="t2"]').waitFor();
     await page.locator('[data-worker="w3"]').waitFor();
-    await page.locator('[data-slot="ws-1-slot-3"]').waitFor();
-    await page.locator('[data-slot="ws-3-slot-1"]').waitFor();
+    await page.locator('[data-workspace="p1-2"]').waitFor();
+    await page.locator('[data-workspace="p3-0"]').waitFor();
     if (shots) await page.screenshot({ path: join(shots, `terminals-${mode}.png`) });
     assert.deepEqual(await page.evaluate<string[]>(undescribed), []);
   });
@@ -75,39 +75,37 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
-const slotSeen = (slotId: string): string => `(() => {
-  const row = document.querySelector('[data-slot="${slotId}"]');
+const workspaceSeen = (workspaceId: string): string => `(() => {
+  const row = document.querySelector('[data-workspace="${workspaceId}"]');
   const button = row?.querySelector('button');
   return row ? { text: row.textContent, disabled: button.disabled, label: button.getAttribute('aria-label'), info: button.getAttribute('data-info') } : null;
 })()`;
 
-test('under a worker its workspaces list their slots: a free one, one held by a session with what its provisioner shows, and one whose directory is gone as unavailable, which opens nothing', { skip }, async () => {
+test('under a worker its projects list their workspaces: the checkout, a worktree by its branch with its sessions, and one being removed or of a project whose directory is gone as unavailable, which opens nothing', { skip }, async () => {
   const page = await open('dark', 'window.mountView()');
-  await page.locator('[data-slot="ws-1-slot-3"]').waitFor();
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[data-worker="w1"] [data-workspace]')].map((each) => each.querySelector('h3').textContent)`), ['frontier', 'notes']);
-  assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-1')), { text: 'wt-1Free857f56c', disabled: false, label: 'Open a terminal in wt-1 of frontier', info: 'Opens a terminal in /src/frontier/.worktrees/wt-1, as a tab beside this list. The slot is not held: a session can still take it. Worktree: wt-1, Branch: Free, Commit: 857f56c.' }, 'what its Provisioner shows is said once: its name and Free are not repeated');
-  assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-2')), { text: 'wt-2Held by session session-7fix-login \u00b7 1a2b3c4', disabled: false, label: 'Open a terminal in wt-2 of frontier', info: 'Opens a terminal in /src/frontier/.worktrees/wt-2, as a tab beside this list. The slot is not held: a session can still take it. Branch: fix-login, Commit: 1a2b3c4.' });
-  assert.deepEqual(await page.evaluate(slotSeen('ws-1-slot-3')), { text: 'wt-3Unavailable: Its directory is gone from the worker.', disabled: true, label: 'Open a terminal in wt-3 of frontier', info: 'Opens nothing while no session can work in it: Its directory is gone from the worker.' });
-  assert.deepEqual(await page.evaluate(slotSeen('ws-2-slot-1')), { text: 'notesFree', disabled: false, label: 'Open a terminal in notes of notes', info: 'Opens a terminal in /home/me/notes, as a tab beside this list. The slot is not held: a session can still take it.' }, 'a shared directory lists its free slot before any session');
-  assert.equal((await page.evaluate<{ disabled: boolean }>(slotSeen('ws-3-slot-1'))).disabled, true, 'a slot of an offline worker opens nothing');
+  await page.locator('[data-workspace="p1-2"]').waitFor();
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[data-worker="w1"] [data-project]')].map((each) => [each.querySelector('h3').textContent, each.querySelector('h3').title])`), [['frontier', '/src/frontier'], ['notes', '/home/me/notes']]);
+  assert.deepEqual(await page.evaluate(workspaceSeen('p1-0')), { text: 'CheckoutNo sessions', disabled: false, label: 'Open a terminal in Checkout of frontier', info: 'Opens a terminal in /src/frontier, as a tab beside this list. The sessions working there go on as they are.' });
+  assert.deepEqual(await page.evaluate(workspaceSeen('p1-1')), { text: 'fix-login2 sessions', disabled: false, label: 'Open a terminal in fix-login of frontier', info: 'Opens a terminal in /home/me/.frontier/worktrees/frontier/fix-login, as a tab beside this list. The sessions working there go on as they are.' });
+  assert.deepEqual(await page.evaluate(workspaceSeen('p1-2')), { text: 'tidy-upUnavailable: It is being removed.', disabled: true, label: 'Open a terminal in tidy-up of frontier', info: 'Opens nothing while it cannot be worked in: It is being removed.' });
+  assert.deepEqual(await page.evaluate(workspaceSeen('p2-0')), { text: 'CheckoutUnavailable: Its directory is gone from Laptop.', disabled: true, label: 'Open a terminal in Checkout of notes', info: 'Opens nothing while it cannot be worked in: Its directory is gone from Laptop.' });
+  assert.deepEqual(await page.evaluate(workspaceSeen('p3-0')), { text: 'CheckoutNo sessions', disabled: true, label: 'Open a terminal in Checkout of api', info: 'Opens a terminal in /srv/api while Server is connected; it is offline now.' }, 'a workspace of an offline worker opens nothing');
 });
 
-test('a slot pressed by keyboard opens a terminal in its directory, and the list follows a workspace as it changes', { skip }, async () => {
+test('a workspace pressed by keyboard opens a terminal in its directory, and the list follows a project as it changes', { skip }, async () => {
   const page = await open('light', 'window.mountView()');
-  await page.locator('[data-slot="ws-1-slot-1"] button').focus();
+  await page.locator('[data-workspace="p1-1"] button').focus();
   await page.keyboard.press('Enter');
   await page.waitForFunction(`window.installation.opened.length === 1`);
-  assert.deepEqual(await page.evaluate(`window.installation.opened`), [{ workerId: 'w1', title: 'frontier wt-1: 1', cwd: '/src/frontier/.worktrees/wt-1' }]);
-  await page.waitForFunction(`document.querySelector('[data-worker="w1"] [data-terminal="term-1"]')?.textContent === 'frontier wt-1: 1'`);
+  assert.deepEqual(await page.evaluate(`window.installation.opened`), [{ workerId: 'w1', title: 'frontier fix-login: 1', cwd: '/home/me/.frontier/worktrees/frontier/fix-login' }]);
+  await page.waitForFunction(`document.querySelector('[data-worker="w1"] [data-terminal="term-1"]')?.textContent === 'frontier fix-login: 1'`);
   await page.evaluate(`(() => {
     const installation = window.installation;
-    installation.workspaces[0].slots[0].sessionId = 'session-9';
-    installation.workspaces[0].slots[0].display = [{ label: 'Worktree', value: 'wt-1' }, { label: 'Branch', value: 'tidy-up' }, { label: 'Commit', value: '857f56c' }];
-    installation.workspaces[0].slots.pop();
-    installation.workspaceChanged('ws-1');
+    installation.projects[0].workspaces[1].sessionIds = ['session-7'];
+    installation.projects[0].workspaces.pop();
+    installation.projectChanged('p1');
   })()`);
-  await page.waitForFunction(`document.querySelector('[data-slot="ws-1-slot-1"]')?.dataset.held === 'true' && document.querySelector('[data-slot="ws-1-slot-3"]') === null`);
-  assert.equal(await page.evaluate(`document.querySelector('[data-slot="ws-1-slot-1"]').textContent`), 'wt-1Held by session session-9tidy-up \u00b7 857f56c');
+  await page.waitForFunction(`document.querySelector('[data-workspace="p1-1"]')?.textContent === 'fix-login1 session' && document.querySelector('[data-workspace="p1-2"]') === null`);
 });
 
 interface Toasted { text: string; tone: string; priority?: string }
@@ -130,8 +128,8 @@ test('what did not come of an act is said in a toast by what was pressed, stayin
   assert.deepEqual(await toasted(page), [{ text: `zsh was not opened. ${noTarget}`, tone: 'danger' }]);
   await press(page, '[data-worker="w2"] .new');
   assert.deepEqual(await toasted(page), [{ text: `No terminal was started on Studio. ${noTarget}`, tone: 'danger' }]);
-  await press(page, '[data-slot="ws-1-slot-1"] button');
-  assert.deepEqual(await toasted(page), [{ text: `No terminal was started in wt-1 of frontier. ${noTarget}`, tone: 'danger' }]);
+  await press(page, '[data-workspace="p1-1"] button');
+  assert.deepEqual(await toasted(page), [{ text: `No terminal was started in fix-login of frontier. ${noTarget}`, tone: 'danger' }]);
 
   await page.evaluate("window.installation.ending = { ok: false, retriable: true, message: 'the worker did not answer' }");
   await press(page, '[data-terminal="t2"] .end');

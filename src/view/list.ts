@@ -1,5 +1,5 @@
 import type { Failure, PanelContext, PanelMountAnswer, Result, Unavailable } from '../../../application';
-import { type Group, type Row, type SlotView, type WorkspaceView, endTerminal, longestTitle, namesTerminals, renameTerminal, showTerminal, startInSlot, startTerminal, watchTerminals } from '../terminals.ts';
+import { type Group, type ProjectView, type Row, type WorkspaceView, endTerminal, longestTitle, namesTerminals, renameTerminal, showTerminal, startInWorkspace, startTerminal, watchTerminals } from '../terminals.ts';
 import { failedToast, sentence, text } from '../text.ts';
 import { ds, h, icon, style } from './dom.ts';
 import { css } from './styles.ts';
@@ -7,8 +7,8 @@ import { css } from './styles.ts';
 // The Terminals panel: every worker by name, a plus on each that starts a terminal in its home and opens it as a
 // tab, and under each worker every terminal open on it, whoever opened it, each pressed to bring its tab forward
 // and ended by its cross, and named in its row by its pencil, a double click on its name or F2; then the worker's
-// workspaces with their slots, each slot pressed to open a terminal in its directory without holding it. The list
-// follows each worker's terminals as the worker sends them, and the workspaces as they change.
+// projects with their workspaces, the checkout and each worktree by its branch, each pressed to open a terminal in
+// its directory. The list follows each worker's terminals as the worker sends them, and the projects as they change.
 export function mountTerminals(context: PanelContext): PanelMountAnswer {
   const t = (token: string, values: Record<string, string | number> = {}): string => text(context, token, values);
   const list = h('ul', { class: 'workers', 'aria-label': t('list.label') });
@@ -111,42 +111,33 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
     );
   };
 
-  const slotOf = (group: Group, workspace: WorkspaceView, slot: SlotView): HTMLElement => {
-    const gone = slot.gone !== '';
-    const opens = group.connected && !gone && slot.directory !== '';
-    const info = gone
-      ? t('info.slot_gone', { reason: slot.gone })
-      : slot.directory === ''
-        ? t('info.slot_no_directory')
-        : group.connected ? t('info.slot', { directory: slot.directory }) : t('info.slot_offline', { directory: slot.directory, worker: group.title });
-    const shown = slot.display.map((entry) => `${entry.label}: ${entry.value}`).join(', ');
-    const holder = slot.sessionId === null ? t('slot.free') : t('slot.held', { session: slot.sessionId });
-    // The row says a value its Provisioner shows only once: the Slot's name and whether it is free are said above it.
-    const said = [slot.label, holder].map((each) => each.toLowerCase());
-    const told = slot.display.map((entry) => entry.value).filter((value) => !said.includes(value.toLowerCase())).join(' \u00b7 ');
-    const label = t('slot.open', { slot: slot.label, workspace: workspace.name });
-    return h('li', { class: 'entry-row slot', 'data-slot': slot.id, 'data-gone': String(gone), 'data-held': String(slot.sessionId !== null) },
-      h('button', { type: 'button', class: 'entry', disabled: !opens, 'aria-label': label, title: label, 'data-info-title': label, 'data-info': shown === '' ? info : `${info} ${shown}.`, onclick: () => void act(t('slot.not_started', { slot: slot.label, workspace: workspace.name }), () => startInSlot(context, group.workerId, slot)) },
-        icon('folder'),
-        h('span', { class: 'entry-title' }, slot.label),
-        h('span', { class: 'entry-meta', 'data-tone': gone ? 'danger' : undefined }, gone ? t('slot.gone', { reason: slot.gone }) : holder),
-        told !== '' && h('span', { class: 'entry-meta' }, told),
+  const workspaceOf = (group: Group, project: ProjectView, workspace: WorkspaceView): HTMLElement => {
+    const unavailable = workspace.problem !== '';
+    const opens = group.connected && !unavailable;
+    const info = unavailable
+      ? t('info.workspace_unavailable', { reason: workspace.problem })
+      : group.connected ? t('info.workspace', { directory: workspace.directory }) : t('info.workspace_offline', { directory: workspace.directory, worker: group.title });
+    const sessions = workspace.sessions === 0 ? t('workspace.no_sessions') : workspace.sessions === 1 ? t('workspace.one_session') : t('workspace.sessions', { count: workspace.sessions });
+    const label = t('workspace.open', { workspace: workspace.label, project: project.name });
+    return h('li', { class: 'entry-row workspace', 'data-workspace': workspace.id, 'data-kind': workspace.kind, 'data-unavailable': String(unavailable) },
+      h('button', { type: 'button', class: 'entry', disabled: !opens, 'aria-label': label, title: label, 'data-info-title': label, 'data-info': info, onclick: () => void act(t('workspace.not_started', { workspace: workspace.label, project: project.name }), () => startInWorkspace(context, group.workerId, workspace)) },
+        icon(workspace.kind === 'checkout' ? 'folder' : 'branch'),
+        h('span', { class: 'entry-title' }, workspace.label),
+        h('span', { class: 'entry-meta', 'data-tone': unavailable ? 'danger' : undefined }, unavailable ? t('workspace.unavailable', { reason: workspace.problem }) : sessions),
       ),
     );
   };
 
-  const workspaceOf = (group: Group, workspace: WorkspaceView): HTMLElement =>
-    h('li', { class: 'workspace', 'data-workspace': workspace.id },
-      h('h3', { title: workspace.name }, workspace.name),
-      workspace.problem !== '' && h('p', { class: 'none', role: 'status' }, workspace.problem),
-      workspace.slots.length > 0 && h('ul', { 'aria-label': t('list.slots', { workspace: workspace.name }) }, workspace.slots.map((slot) => slotOf(group, workspace, slot))),
-      workspace.slots.length === 0 && workspace.problem === '' && h('p', { class: 'none' }, t('workspace.none')),
+  const projectOf = (group: Group, project: ProjectView): HTMLElement =>
+    h('li', { class: 'project', 'data-project': project.id },
+      h('h3', { title: project.directory }, project.name),
+      project.workspaces.length > 0 && h('ul', { 'aria-label': t('list.workspaces', { project: project.name }) }, project.workspaces.map((workspace) => workspaceOf(group, project, workspace))),
     );
 
-  const workspacesOf = (group: Group): HTMLElement | false =>
-    (group.workspaces.length > 0 || group.workspacesProblem !== '') && h('div', { class: 'workspaces' },
-      group.workspacesProblem !== '' && h('p', { class: 'none', role: 'status' }, t('list.workspaces_unreachable', { reason: group.workspacesProblem })),
-      group.workspaces.length > 0 && h('ul', { 'aria-label': t('list.workspaces', { worker: group.title }) }, group.workspaces.map((workspace) => workspaceOf(group, workspace))),
+  const projectsOf = (group: Group): HTMLElement | false =>
+    (group.projects.length > 0 || group.projectsProblem !== '') && h('div', { class: 'projects' },
+      group.projectsProblem !== '' && h('p', { class: 'none', role: 'status' }, t('list.projects_unreachable', { reason: group.projectsProblem })),
+      group.projects.length > 0 && h('ul', { 'aria-label': t('list.projects', { worker: group.title }) }, group.projects.map((project) => projectOf(group, project))),
     );
 
   const groupOf = (group: Group): HTMLElement => {
@@ -164,7 +155,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
       group.problem !== '' && h('p', { class: 'none', role: 'status' }, t('list.unreachable', { reason: group.problem })),
       group.rows.length > 0 && h('ul', { 'aria-label': group.title }, group.rows.map((row) => rowOf(group, row))),
       group.rows.length === 0 && group.problem === '' && h('p', { class: 'none' }, t(group.connected ? 'list.none' : 'list.offline')),
-      workspacesOf(group),
+      projectsOf(group),
     );
   };
 
