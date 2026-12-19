@@ -89,7 +89,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
 
   const rowOf = (group: Group, row: Row): HTMLElement => {
     const meta = row.exited ? (row.exitCode === null ? t('list.exited') : t('list.exited_code', { code: row.exitCode })) : '';
-    const opens = row.cwd === '' ? t('info.entry') : t('info.entry_in', { cwd: row.cwd });
+    const opens = row.cwd === '' ? t(renames ? 'info.entry_named' : 'info.entry') : t(renames ? 'info.entry_in_named' : 'info.entry_in', { cwd: row.cwd });
     // The second press of a double click names the terminal, and opens nothing again.
     const press = (event: Event): void => {
       if ((event as MouseEvent).detail > 1) return;
@@ -101,7 +101,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
       name(group, row);
     };
     return h('li', { class: 'entry-row', 'data-exited': String(row.exited), 'data-terminal': row.id, onkeydown: keyed },
-      h('button', { type: 'button', class: 'entry', 'data-info-title': row.title, 'data-info': renames ? `${opens} ${t('info.entry_named')}` : opens, onclick: press },
+      h('button', { type: 'button', class: 'entry', 'data-info-title': row.title, 'data-info': opens, onclick: press },
         icon('terminal'),
         h('span', { class: 'entry-title', ondblclick: () => name(group, row) }, row.title),
         meta !== '' && h('span', { class: 'entry-meta' }, meta),

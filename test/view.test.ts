@@ -75,6 +75,18 @@ for (const mode of ['dark', 'light'] as const) {
   });
 }
 
+const notOneSentence = `[...document.querySelectorAll('[data-info]')].map((each) => each.getAttribute('data-info') ?? '').filter((info) => /[.!?]\\s+\\S/.test(info) || !/[.!?]$/.test(info))`;
+
+test('each control of the list, and the field a terminal is named in, says what it does in one sentence', { skip }, async () => {
+  const page = await open('light', 'window.mountView()');
+  await page.locator('[data-terminal="t2"]').waitFor();
+  await page.locator('[data-workspace="p1-0"]').waitFor();
+  assert.deepEqual(await page.evaluate<string[]>(notOneSentence), []);
+  assert.equal(await page.evaluate(`document.querySelector('[data-terminal="t1"] .entry').getAttribute('data-info')`), 'Brings its tab forward, or opens one on it again where its tab was closed, and a double click or F2 renames it; it started in /home/me.');
+  await page.locator('[data-terminal="t1"] .rename').click();
+  assert.deepEqual(await page.evaluate<string[]>(notOneSentence), [], 'the naming field too');
+});
+
 const workspaceSeen = (workspaceId: string): string => `(() => {
   const row = document.querySelector('[data-workspace="${workspaceId}"]');
   const button = row?.querySelector('button');
@@ -85,8 +97,8 @@ test('under a worker its projects list their workspaces: the checkout, a worktre
   const page = await open('dark', 'window.mountView()');
   await page.locator('[data-workspace="p1-2"]').waitFor();
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[data-worker="w1"] [data-project]')].map((each) => [each.querySelector('h3').textContent, each.querySelector('h3').title])`), [['frontier', '/src/frontier'], ['notes', '/home/me/notes']]);
-  assert.deepEqual(await page.evaluate(workspaceSeen('p1-0')), { text: 'CheckoutNo sessions', disabled: false, label: 'Open a terminal in Checkout of frontier', info: 'Opens a terminal in /src/frontier, as a tab beside this list. The sessions working there go on as they are.' });
-  assert.deepEqual(await page.evaluate(workspaceSeen('p1-1')), { text: 'fix-login2 sessions', disabled: false, label: 'Open a terminal in fix-login of frontier', info: 'Opens a terminal in /home/me/.frontier/worktrees/frontier/fix-login, as a tab beside this list. The sessions working there go on as they are.' });
+  assert.deepEqual(await page.evaluate(workspaceSeen('p1-0')), { text: 'CheckoutNo sessions', disabled: false, label: 'Open a terminal in Checkout of frontier', info: 'Opens a terminal in /src/frontier as a tab beside this list, leaving the sessions working there as they are.' });
+  assert.deepEqual(await page.evaluate(workspaceSeen('p1-1')), { text: 'fix-login2 sessions', disabled: false, label: 'Open a terminal in fix-login of frontier', info: 'Opens a terminal in /home/me/.frontier/worktrees/frontier/fix-login as a tab beside this list, leaving the sessions working there as they are.' });
   assert.deepEqual(await page.evaluate(workspaceSeen('p1-2')), { text: 'tidy-upUnavailable: It is being removed.', disabled: true, label: 'Open a terminal in tidy-up of frontier', info: 'Opens nothing while it cannot be worked in: It is being removed.' });
   assert.deepEqual(await page.evaluate(workspaceSeen('p2-0')), { text: 'CheckoutUnavailable: Its directory is gone from Laptop.', disabled: true, label: 'Open a terminal in Checkout of notes', info: 'Opens nothing while it cannot be worked in: Its directory is gone from Laptop.' });
   assert.deepEqual(await page.evaluate(workspaceSeen('p3-0')), { text: 'CheckoutNo sessions', disabled: true, label: 'Open a terminal in Checkout of api', info: 'Opens a terminal in /srv/api while Server is connected; it is offline now.' }, 'a workspace of an offline worker opens nothing');
