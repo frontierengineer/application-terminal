@@ -239,7 +239,7 @@ function placeOf(name: string): string {
 }
 
 async function startNamed(context: SurfaceContext, workerId: string, name: string, place: string, cwd: string): Promise<Result<OpenedTerminal>> {
-  const titled = (number: number): string => text(context, 'terminal.title', { place: placeOf(name), number });
+  const titled = (number: number): string => text(context, 'terminal.title', { place: placeOf(name), number: String(number) });
   const listed = await context.terminals.list(workerId);
   const given = new Set(listed.ok ? listed.value.map((terminal) => terminal.title) : []);
   const number = nextNumber(await readNames(context, workerId), place, (each) => given.has(titled(each)));

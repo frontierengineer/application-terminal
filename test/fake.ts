@@ -115,7 +115,7 @@ export class FakeInstallation {
     const ok = <T>(value: T) => ({ ok: true as const, value });
     const words = translations.en as Record<string, string>;
     return {
-      translate: (token: string) => words[token] ?? token,
+      translate: (token: string, values: Record<string, string | number> = {}) => (words[token] ?? token).replace(/\{([a-z]\w*)\}/g, (whole: string, name: string) => (name in values ? String(values[name]) : whole)),
       workers: {
         list: async () => this.workersListing ?? ok(this.workers.map((worker) => ({ id: worker.id, title: () => worker.title, isConnected: () => worker.connected }))),
         onChanged: (handler: () => void) => {

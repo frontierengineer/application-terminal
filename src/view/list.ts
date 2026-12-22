@@ -88,7 +88,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
   };
 
   const rowOf = (group: Group, row: Row): HTMLElement => {
-    const meta = row.exited ? (row.exitCode === null ? t('list.exited') : t('list.exited_code', { code: row.exitCode })) : '';
+    const meta = row.exited ? (row.exitCode === null ? t('list.exited') : t('list.exited_code', { code: String(row.exitCode) })) : '';
     const opens = row.cwd === '' ? t(renames ? 'info.entry_named' : 'info.entry') : t(renames ? 'info.entry_in_named' : 'info.entry_in', { cwd: row.cwd });
     // The second press of a double click names the terminal, and opens nothing again.
     const press = (event: Event): void => {

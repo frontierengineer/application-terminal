@@ -23,7 +23,7 @@
       {
         "id": "new-terminal",
         "title": "New terminal",
-        "description": "Starts a terminal on the given worker, or on the first connected one, and opens it as a tab in a target of the deck shown. The terminal runs the person's shell in the worker's home.",
+        "description": "Starts a terminal running the person's shell in the home of the given worker, or of the first connected one, and opens it as a tab in a target of the deck shown.",
         "input": [
           { "type": "select", "key": "worker", "label": "Worker", "description": "The first connected worker when left empty.", "choices": { "entity": "worker" }, "noneLabel": "The first connected worker", "emptyHint": "There are no workers yet." }
         ]
