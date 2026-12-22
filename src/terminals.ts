@@ -1,5 +1,6 @@
 import type { Failure, ListedTerminal, OpenedTerminal, Project, Result, Subscription, SurfaceContext, Unavailable, Worker } from '../../application';
 import { failure, text } from './text.ts';
+import { watchStore } from './watching.ts';
 
 // What Terminals remembers of a terminal it started: the name its tab was given and the number in it, and the
 // place it was started for: absent for the worker's home, else the name its workspace's terminals share. The names of
@@ -112,8 +113,9 @@ interface Watched { listed: readonly ListedTerminal[] | null; problem: string; s
 
 // Follows every worker and the terminals open on each connected one, as each worker sends them, handing `shown`
 // the workers and their terminals at first and after every change. A worker that drops is watched again once it
-// is connected; one whose terminals could not be followed says why, and is asked again when the workers change or
-// `again` is called.
+// is connected. Terminals lost while their worker stays connected, as when the Host starts again, are followed
+// again at once where the loss can be tried again. Terminals that could not be followed say why, and are asked
+// for again when the workers change or `again` is called.
 export function watchTerminals(context: SurfaceContext, shown: (groups: Result<Group[]>) => void): { ready: Promise<void>; again(): Promise<void>; stop(): void } {
   const watched = new Map<string, Watched>();
   let workers: readonly Worker[] = [];
@@ -143,18 +145,25 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
     if (!stopped && asked === shownLast) shown({ ok: true, value: groups });
   };
 
-  const heard = async (workerId: string, at: Watched, terminals: Result<readonly ListedTerminal[]>): Promise<void> => {
-    if (stopped || watched.get(workerId) !== at) return;
-    if (terminals.ok) {
-      at.listed = terminals.value;
-      at.problem = '';
-      await forgetGone(context, workerId, terminals.value);
-    } else {
-      at.ended = true;
-      at.listed = null;
-      at.subscription = null;
-      at.problem = terminals.message;
+  const lost = async (workerId: string, at: Watched, said: Failure | Unavailable, followed: boolean): Promise<void> => {
+    if (stopped || watched.get(workerId) !== at || at.ended) return;
+    at.ended = true;
+    at.listed = null;
+    at.subscription = null;
+    at.problem = said.message;
+    if (followed && !('unavailable' in said) && said.retriable) {
+      void again();
+      return;
     }
+    return show();
+  };
+
+  const heard = async (workerId: string, at: Watched, terminals: Result<readonly ListedTerminal[]>): Promise<void> => {
+    if (!terminals.ok) return lost(workerId, at, terminals, true);
+    if (stopped || watched.get(workerId) !== at) return;
+    at.listed = terminals.value;
+    at.problem = '';
+    await forgetGone(context, workerId, terminals.value);
     await show();
   };
 
@@ -166,11 +175,9 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
       if (answer.ok) answer.value.unsubscribe();
       return;
     }
-    if (answer.ok) at.subscription = answer.value;
-    else {
-      at.ended = true;
-      at.problem = answer.message;
-    }
+    if (!answer.ok) return lost(worker.id, at, answer, false);
+    at.subscription = answer.value;
+    answer.value.onLost?.((failure) => { void lost(worker.id, at, failure, true); });
   };
 
   const readProjects = async (): Promise<void> => {
@@ -216,7 +223,7 @@ export function watchTerminals(context: SurfaceContext, shown: (groups: Result<G
   const changes = [
     context.workers.onChanged(() => void again()),
     context.projects.onChanged(projectsChanged),
-    context.store.watch('terminals/', () => void show()),
+    watchStore(context.store, 'terminals/', () => void show(), () => void show()),
   ];
   return {
     ready: again(),

@@ -35,6 +35,7 @@ export class FakeInstallation {
   // Who follows each worker's terminals, and how many times a watch was asked of it.
   followers = new Map<string, Set<Heard>>();
   watches = new Map<string, number>();
+  private losses = new Map<Heard, (failure: Failure) => void>();
   private workerHandlers = new Set<() => void>();
   private storeHandlers = new Set<{ prefix: string; handler: (change: { key: string }) => void }>();
 
@@ -86,6 +87,19 @@ export class FakeInstallation {
     this.followers.delete(workerId);
     for (const heard of following) heard({ ok: false, retriable: true, message: `The terminals of ${workerId} are no longer followed.` });
     this.workersChanged();
+  }
+
+  // The subscription to the worker's terminals is lost while the worker stays connected, as when the Host starts
+  // again: whoever followed is told so, retriably unless said otherwise, by the handler and then by onLost.
+  lose(workerId: string, retriable = true): void {
+    const following = [...(this.followers.get(workerId) ?? [])];
+    this.followers.delete(workerId);
+    const failure: Failure = { ok: false, retriable, message: `The terminals of ${workerId} are no longer followed.` };
+    for (const heard of following) {
+      heard(failure);
+      this.losses.get(heard)?.(failure);
+      this.losses.delete(heard);
+    }
   }
 
   reconnect(workerId: string): void {
@@ -154,7 +168,10 @@ export class FakeInstallation {
           this.followers.set(workerId, following);
           following.add(heard);
           queueMicrotask(() => { if (following.has(heard)) heard(ok(worker.terminals.map((terminal) => ({ ...terminal })))); });
-          return ok({ unsubscribe: () => { following.delete(heard); } });
+          return ok({
+            unsubscribe: () => { following.delete(heard); this.losses.delete(heard); },
+            onLost: (lost: (failure: Failure) => void) => { this.losses.set(heard, lost); },
+          });
         },
         open: async (request: OpenTerminalRequest) => {
           this.opened.push({ ...request });

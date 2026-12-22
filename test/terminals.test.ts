@@ -152,6 +152,32 @@ test('the list follows the terminals as each worker sends them: one opened elsew
   assert.deepEqual([installation.following('w1'), installation.following('w2')], [0, 0]);
 });
 
+test('terminals whose subscription is lost while their worker stays connected are followed again at once; where they cannot be followed, or the loss cannot be tried again, the list says why until the workers change', async () => {
+  const installation = new FakeInstallation();
+  const laptop = installation.worker('w1', 'Laptop');
+  const watching = watched(installation);
+  await settled();
+  installation.lose('w1');
+  laptop.terminals.push({ id: 'theirs', title: '', command: '/usr/bin/htop', cwd: '/srv', openedAt: '2026-01-01T00:00:00.000Z', exited: false, exitCode: null });
+  await settled();
+  assert.equal(installation.watches.get('w1'), 2, 'followed again at once');
+  assert.deepEqual([watching.latest()[0]!.rows.map((row) => row.title), watching.latest()[0]!.problem], [['htop'], ''], 'and what changed meanwhile shows');
+
+  laptop.reachable = false;
+  installation.lose('w1');
+  await settled();
+  assert.deepEqual([installation.watches.get('w1'), watching.latest()[0]!.problem], [3, 'The worker cannot be reached.'], 'asked once, and not again by itself');
+  laptop.reachable = true;
+  installation.reconnect('w1');
+  await settled();
+  assert.deepEqual([installation.watches.get('w1'), watching.latest()[0]!.rows.map((row) => row.title), watching.latest()[0]!.problem], [4, ['htop'], '']);
+
+  installation.lose('w1', false);
+  await settled();
+  assert.deepEqual([installation.watches.get('w1'), watching.latest()[0]!.problem], [4, 'The terminals of w1 are no longer followed.'], 'a loss that cannot be tried again says why and is left');
+  watching.stop();
+});
+
 test('where the deck has no target, starting a terminal says why and remembers nothing', async () => {
   const installation = new FakeInstallation();
   installation.worker('w1', 'Laptop');
