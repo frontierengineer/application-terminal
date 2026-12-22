@@ -71,6 +71,7 @@ for (const mode of ['dark', 'light'] as const) {
   test(`a list with no worker shows no control that says nothing (${mode})`, { skip }, async () => {
     const page = await open(mode, 'window.mountEmpty()');
     await page.locator('frontier-empty').waitFor();
+    assert.deepEqual(await page.evaluate("(() => { const empty = document.querySelector('frontier-empty'); return [empty.querySelectorAll('svg').length, [...empty.querySelectorAll('h2')].map((each) => each.textContent), [...empty.querySelectorAll('p')].map((each) => each.textContent)]; })()"), [1, ['No workers'], []], 'with no worker it is an icon and a heading, and no line');
     assert.deepEqual(await page.evaluate<string[]>(undescribed), []);
   });
 }
@@ -145,10 +146,10 @@ test('what did not come of an act is said in a toast by what was pressed, stayin
 
   await page.evaluate("window.installation.ending = { ok: false, retriable: true, message: 'the worker did not answer' }");
   await press(page, '[data-terminal="t2"] .end');
-  assert.deepEqual(await toasted(page), [{ text: 'htop was not ended. The worker did not answer. Try again.', tone: 'danger' }]);
+  assert.deepEqual(await toasted(page), [{ text: 'htop was not ended. The worker did not answer. Trying again can work.', tone: 'danger' }]);
   await page.evaluate("window.installation.ending = null; window.installation.closing = { ok: false, retriable: true, message: 'The deck could not be kept.' }");
   await press(page, '[data-terminal="t2"] .end');
-  assert.deepEqual(await toasted(page), [{ text: 'htop ended, but its tab was not closed. The deck could not be kept. Close the tab yourself.', tone: 'warning', priority: 'normal' }]);
+  assert.deepEqual(await toasted(page), [{ text: 'htop ended, but its tab was not closed. The deck could not be kept.', tone: 'warning', priority: 'normal' }]);
   assert.equal(await page.evaluate(inline), '');
 
   await page.evaluate("window.installation.tabs = new Map(); window.installation.workers = window.installation.workers.filter((worker) => worker.id !== 'w2')");

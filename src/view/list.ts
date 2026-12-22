@@ -164,7 +164,7 @@ export function mountTerminals(context: PanelContext): PanelMountAnswer {
     if (naming !== '' || next === drawn) return;
     drawn = next;
     if (latest.length === 0) {
-      list.replaceChildren(h('li', {}, ds('frontier-empty', {}, icon('terminal'), h('h2', {}, t('list.empty_heading')), h('p', {}, t('list.empty')))));
+      list.replaceChildren(h('li', {}, ds('frontier-empty', {}, icon('terminal'), h('h2', {}, t('list.empty_heading')))));
       return;
     }
     list.replaceChildren(...latest.map(groupOf));
